@@ -222,14 +222,14 @@ export async function loadMap(m) {
 	if (m.night) {
 		const pole = new THREE.MeshStandardMaterial({color: 0x30343c, metalness: 0.6, roughness: 0.4});
 		const lamp = new THREE.MeshBasicMaterial({color: 0xfff6e0});
-		const glowTex = canvasTex(64, 64, (x, w) => { const gr = x.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,245,220,1)'); gr.addColorStop(0.3, 'rgba(255,230,180,0.35)'); gr.addColorStop(1, 'rgba(255,230,180,0)'); x.fillStyle = gr; x.fillRect(0, 0, w, w); });
+		const glowTex = canvasTex(64, 64, (x, w) => { const gr = x.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,245,220,1)'); gr.addColorStop(0.25, 'rgba(255,230,180,0.25)'); gr.addColorStop(1, 'rgba(255,230,180,0)'); x.fillStyle = gr; x.fillRect(0, 0, w, w); });
 		const glow = new THREE.SpriteMaterial({map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true});
 		const pool = new THREE.MeshBasicMaterial({map: glowTex, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false});
 		for (let d = 0, k = 0; d < world.L; d += 45, k++) {
 			const f = at(d), sd = k % 2 ? 1 : -1, base = f.p.clone().addScaledVector(f.n, sd * (ROAD_W / 2 + 10));
 			const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 14, 8), pole); post.position.copy(base).setY(7); g.add(post);
 			const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.6), lamp); head.position.copy(base).setY(14.2); head.lookAt(f.p.x, 14.2, f.p.z); g.add(head);
-			const sp = new THREE.Sprite(glow); sp.scale.set(9, 9, 1); sp.position.copy(head.position); g.add(sp);
+			const sp = new THREE.Sprite(glow); sp.scale.set(3.2, 3.2, 1); sp.position.copy(head.position); g.add(sp);
 			const spot = new THREE.Mesh(new THREE.CircleGeometry(14, 24), pool); spot.rotation.x = -Math.PI / 2; spot.position.copy(f.p).addScaledVector(f.n, sd * 4).setY(0.06); g.add(spot);
 		}
 	}
