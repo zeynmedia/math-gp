@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YUTARIM</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+	:root { --gold: #ffc400; --ink: #101014; }
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: 'Montserrat', sans-serif; color: #fff; }
+	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden; background: #0b0d16; }
+	#cv { position: absolute; inset: 0; }
+	img.av, span.av { border-radius: 50%; object-fit: cover; background: #3a3a48; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; flex: none; }
+	@keyframes bump { from { transform: scale(1.15); } }
+
+	#top { position: absolute; top: 236px; left: 30px; right: 30px; text-align: center; }
+	#top b { display: block; font: 900 54px/1 'Montserrat'; white-space: nowrap; text-shadow: 0 4px 0 rgba(0,0,0,.5); }
+	#top span { display: block; margin-top: 8px; font: 800 28px 'Montserrat'; color: var(--gold); white-space: nowrap; }
+
+	/* top 5 by mass */
+	#board { position: absolute; top: 340px; left: 30px; right: 30px; height: 140px; display: flex; justify-content: center; gap: 22px; }
+	.b { width: 170px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+	.b .av { width: 68px; height: 68px; border: 4px solid #fff; font-size: 34px; }
+	.b:first-child .av { border-color: var(--gold); width: 76px; height: 76px; }
+	.b .n { font: 800 20px 'Montserrat'; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.b .m { font: 900 20px 'Montserrat'; color: var(--gold); }
+
+	/* "X ate Y" */
+	#feed { position: absolute; top: 500px; left: 30px; right: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
+	.f { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 8px; background: rgba(255,255,255,.95); color: var(--ink); border-radius: 50px; font: 900 32px 'Montserrat'; animation: bump .35s cubic-bezier(.2,1.6,.4,1); transition: opacity .4s; white-space: nowrap; }
+	.f .av { width: 66px; height: 66px; font-size: 28px; }
+	.f.eat { background: #e5484d; color: #fff; }
+	.f.out { opacity: 0; }
+
+	#spot { position: absolute; top: 560px; left: 60px; right: 60px; display: none; flex-direction: column; align-items: center; gap: 16px; padding: 40px 20px; background: var(--gold); color: var(--ink); border-radius: 36px; z-index: 8; text-align: center; }
+	#spot.show { display: flex; animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
+	#spot .av { width: 240px; height: 240px; border: 12px solid var(--ink); font-size: 100px; }
+	#spot h2 { font: 900 58px/1.05 'Montserrat'; }
+	#spot p { font: 900 38px 'Montserrat'; background: var(--ink); color: #fff; padding: 10px 28px; border-radius: 14px; }
+
+	#win { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: rgba(11,13,22,.95); z-index: 9; text-align: center; }
+	#win.show { display: flex; }
+	#win h3 { font: 900 54px 'Montserrat'; letter-spacing: 6px; color: var(--gold); }
+	#win .first .av { width: 380px; height: 380px; border: 14px solid var(--gold); font-size: 170px; animation: bump .6s cubic-bezier(.2,1.6,.4,1); }
+	#win h1 { font: 900 84px/1.05 'Montserrat'; max-width: 1000px; word-break: break-word; }
+	#win .rest { display: flex; gap: 60px; }
+	#win .rest div { display: flex; flex-direction: column; align-items: center; gap: 10px; font: 800 32px 'Montserrat'; width: 260px; }
+	#win .rest .av { width: 170px; height: 170px; border: 8px solid #fff; font-size: 70px; }
+	#win .next { font: 800 34px 'Montserrat'; color: #b9b9c6; }
+	#confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+</style>
+</head>
+<body>
+<div id="stage">
+	<canvas id="cv" width="1080" height="1920"></canvas>
+	<div id="top"><b>YORUM YAZ → SEN DE GİR</b><span id="status">küçükleri YUT, büyüklerden KAÇ · yön yaz: sol sağ yukarı aşağı</span></div>
+	<div id="board"></div>
+	<div id="feed"></div>
+	<div id="spot"></div>
+	<div id="win"></div>
+	<canvas id="confetti" width="1080" height="1920"></canvas>
+</div>
+<script type="module" src="yutarim.js"></script>
+</body>
+</html>

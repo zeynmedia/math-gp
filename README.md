@@ -20,3 +20,7 @@ Harita verisi: [geoBoundaries](https://www.geoboundaries.org/) TUR ADM1, CC BY 4
 
 `BILYE-YARISI.bat`: TikTok LIVE için bilye yarışı. Yorum yazan her izleyicinin profil fotoğraflı bilyesi piste düşer; beğeni hızlandırır, takip altın yapar, hediye bilyeyi dev yapar.
 Fizik: [Matter.js](https://brm.io/matter-js/) 0.20 (MIT). Pist kuralları [brepre109/marble-machine](https://github.com/brepre109/marble-machine) (MIT) projesinin test notlarından alındı.
+
+## YUTARIM
+
+`YUTARIM.bat`: TikTok LIVE için hücre yutma arenası. Yorum yazan her izleyici profil fotoğraflı bir hücreyle arenaya girer; hücreler küçükleri yutar, büyüklerden kaçar. Yoruma sol/sağ/yukarı/aşağı yazan hücresini yönlendirir; beğeni besler, takip altın yapar, hediye hücreyi bölüp saldırtır. 8 dakikada bir en büyük hücre arena kralı olur.

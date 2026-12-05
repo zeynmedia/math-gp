@@ -28,8 +28,8 @@ CHUNK = RATE * 2 // 50           # 20 ms of 16-bit mono
 VOICE = os.environ.get("MGP_VOICE") or "JBFqnCBsd6RMkjVDRZzb"
 MODEL = os.environ.get("MGP_TTS_MODEL") or "eleven_flash_v2_5"
 DAILY = int(os.environ.get("MGP_TTS_DAILY") or 12000)
-COOLDOWN = {"mr_join": 5, "mr_lead": 10, "mr_cta": 40, "pk_cta": 35, "lead": 25, "first": 10, "nobody": 30, "pk_lead": 20, "pk_join": 6, "pk_follow": 4}  # seconds between two lines of the same kind
-PRIORITY = {"mr_win": 5, "mr_gift": 5, "mr_first": 4, "mr_follow": 4, "mr_go": 3, "mr_lead": 3, "mr_lobby": 2, "mr_cta": 2, "mr_join": 1, "pk_cta": 2, "pk_gift": 5, "pk_win": 5, "pk_final": 4, "pk_follow": 3, "pk_lead": 3, "pk_round": 2, "pk_join": 1, "finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
+COOLDOWN = {"ag_join": 5, "ag_eat": 4, "ag_king": 15, "ag_cta": 40, "mr_join": 5, "mr_lead": 10, "mr_cta": 40, "pk_cta": 35, "lead": 25, "first": 10, "nobody": 30, "pk_lead": 20, "pk_join": 6, "pk_follow": 4}  # seconds between two lines of the same kind
+PRIORITY = {"ag_win": 5, "ag_gift": 5, "ag_follow": 4, "ag_eat": 3, "ag_king": 3, "ag_round": 2, "ag_cta": 2, "ag_join": 1, "mr_win": 5, "mr_gift": 5, "mr_first": 4, "mr_follow": 4, "mr_go": 3, "mr_lead": 3, "mr_lobby": 2, "mr_cta": 2, "mr_join": 1, "pk_cta": 2, "pk_gift": 5, "pk_win": 5, "pk_final": 4, "pk_follow": 3, "pk_lead": 3, "pk_round": 2, "pk_join": 1, "finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
 
 
 EDGE_VOICE = os.environ.get("MGP_EDGE_VOICE") or "tr-TR-AhmetNeural"
@@ -85,6 +85,24 @@ def line_for(e):
                               "Yeni tur! Beğen, takip et, şehrin kazansın!"])
     if k == "pk_join":
         return random.choice([f"{spoken_name(e['user'])} {e['city']} için geldi!", f"{e['city']} takviye aldı: {spoken_name(e['user'])}!"])
+    if k == "ag_round":
+        return random.choice(["Yeni arena açıldı! Yorum yaz, hücren doğsun!", "Arena sıfırlandı! Küçükleri yut, büyüklerden kaç!"])
+    if k == "ag_join":
+        return random.choice([f"{spoken_name(e['user'])} arenaya girdi!", f"Hoş geldin {spoken_name(e['user'])}, dikkat et yutulma!"])
+    if k == "ag_eat":
+        a, b = ("robot" if e.get("eaterBot") else spoken_name(e["eater"])), ("robotu" if e.get("eatenBot") else spoken_name(e["eaten"]))
+        tail = f" {spoken_name(e['eaten'])}, yorum yaz geri dön!" if not e.get("eatenBot") else ""
+        return random.choice([f"{a}, {b} yuttu!", f"Hapır! {a} {b} yedi!", f"{b} gitti! {a} yuttu!"]) + tail
+    if k == "ag_king":
+        return random.choice([f"Arenanın yeni kralı {spoken_name(e['user'])}!", f"{spoken_name(e['user'])} en büyük hücre oldu!"])
+    if k == "ag_win":
+        return "Bu arenayı robot kazandı! Yorum yaz, sıradakini sen al!" if e.get("bot") else f"Arena kralı {spoken_name(e['user'])}! Tebrikler!"
+    if k == "ag_follow":
+        return f"{spoken_name(e['user'])} takip etti! Hücresi büyüdü, altın oldu!"
+    if k == "ag_gift":
+        return f"{spoken_name(e['user'])} {e['gift']} attı! Hücresi bölündü, saldırıya geçti!"
+    if k == "ag_cta":
+        return random.choice(["Yoruma sol, sağ, yukarı ya da aşağı yaz, hücreni sen yönet!", "Beğenilere bas, hücren büyüsün!", "Takip et, hücren altın olsun!", "Bir gül at, hücren bölünüp saldırsın!"])
     if k == "mr_lobby":
         return random.choice(["Yeni yarış geliyor! Yoruma bir şey yaz, bilyen piste düşsün!", "Bilyeler dizildi! Yorum yaz, sen de katıl!"])
     if k == "mr_go":
