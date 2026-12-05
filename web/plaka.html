@@ -6,94 +6,72 @@
 <title>Plaka Savaşı</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
-	:root { --bg: #46178f; --deep: #2b0d5e; --ink: #1b0a3c; --red: #e21b3c; --blue: #1368ce; --yellow: #ffa602; --green: #26890c; }
+	:root { --bg: #101014; --card: #1d1d26; --bar: #34343f; --gold: #ffc400; --ink: #101014; }
 	* { box-sizing: border-box; margin: 0; padding: 0; }
-	html, body { width: 100%; height: 100%; overflow: hidden; background: var(--deep); font-family: 'Montserrat', sans-serif; color: #fff; }
+	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: 'Montserrat', sans-serif; color: #fff; }
 	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); }
-	img.av, span.av { border-radius: 50%; object-fit: cover; background: var(--blue); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; flex: none; }
-	@keyframes bump { from { transform: scale(1.15); } }
+	img.av, span.av { border-radius: 50%; object-fit: cover; background: #3a3a48; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; flex: none; }
+	@keyframes bump { from { transform: scale(1.12); } }
 	@keyframes beat { 50% { transform: scale(1.08); } }
+	#hero, #players, h4, #hmap { display: none !important; }
 
-	/* 1. the one instruction (TikTok's own top bar ends ~230px) */
-	#cta { position: absolute; top: 246px; left: 40px; right: 40px; height: 128px; background: #fff; color: var(--ink); border-radius: 22px; box-shadow: 0 9px 0 rgba(0,0,0,.3); display: flex; align-items: center; padding: 0 24px; gap: 18px; }
-	#cta .t { flex: 1; font: 900 52px/1 'Montserrat'; }
-	#cta .t small { display: block; font: 800 24px 'Montserrat'; color: var(--bg); margin-top: 8px; }
-	#clock { font: 900 46px 'Montserrat'; font-variant-numeric: tabular-nums; background: var(--ink); color: #fff; border-radius: 14px; padding: 10px 16px; }
-	#clock.hot { background: var(--red); animation: beat 1s infinite; }
+	/* instruction (TikTok's own top bar ends ~230px) */
+	#cta { position: absolute; top: 240px; left: 40px; right: 40px; height: 140px; display: flex; align-items: center; gap: 20px; }
+	#cta .t { flex: 1; font: 900 60px/1 'Montserrat'; white-space: nowrap; }
+	#cta .t small { display: block; font: 800 30px 'Montserrat'; color: #b9b9c6; margin-top: 12px; }
+	#clock { font: 900 52px 'Montserrat'; font-variant-numeric: tabular-nums; background: var(--card); border-radius: 18px; padding: 14px 22px; }
+	#clock.hot { background: #e5202e; animation: beat 1s infinite; }
 
-	/* 2. the leader, centre stage */
-	#hero { position: absolute; top: 396px; left: 40px; right: 40px; height: 300px; border-radius: 26px; background: var(--deep); overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
-	#hmap { position: absolute; left: 30px; top: 20px; width: calc(100% - 60px); height: calc(100% - 40px); opacity: .35; }
-	#hmap path { fill: #6a3cbf; stroke: var(--deep); stroke-width: 1.5; }
-	#hmap path.on { fill: var(--yellow); }
-	#hero .lab { position: relative; font: 900 28px 'Montserrat'; letter-spacing: 4px; color: var(--yellow); }
-	#hero .row { position: relative; display: flex; align-items: center; gap: 26px; }
-	.plate { display: inline-flex; align-items: stretch; background: #fff; border: 7px solid var(--ink); border-radius: 18px; overflow: hidden; box-shadow: 0 10px 0 rgba(0,0,0,.3); }
-	.plate i { width: 46px; background: var(--blue); color: #fff; font: 900 22px 'Montserrat'; font-style: normal; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; }
-	.plate b { color: var(--ink); font: 900 110px/136px 'Montserrat'; padding: 0 26px; }
-	#hero .city { font: 900 70px/1 'Montserrat'; text-shadow: 0 6px 0 rgba(0,0,0,.3); }
-	#hero .pts { font: 900 38px 'Montserrat'; color: var(--yellow); margin-top: 8px; }
-	#hero.bump .row { animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
+	/* the player who just played: HUGE */
+	#me { position: absolute; top: 400px; left: 40px; right: 40px; height: 500px; background: var(--card); border-radius: 36px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+	#me .av { width: 290px; height: 290px; border: 10px solid var(--gold); font-size: 130px; }
+	#me .w { max-width: 940px; }
+	#me .w b { display: block; font: 900 64px/1.05 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#me .w span { display: block; font: 900 48px 'Montserrat'; color: var(--gold); margin-top: 8px; }
+	#me .g { position: absolute; top: 34px; right: 40px; font: 900 80px 'Montserrat'; color: var(--gold); }
+	#me.pop .av { animation: bump .35s cubic-bezier(.2,1.6,.4,1); }
+	#me.idle .av { border-color: #3a3a48; }
+	#me.idle .w b { font-size: 58px; white-space: normal; }
 
-	/* 3. YOU: whoever just played, big, with their photo */
-	#me { position: absolute; top: 716px; left: 40px; right: 40px; height: 130px; display: flex; align-items: center; gap: 22px; padding: 0 24px; background: rgba(255,255,255,.12); border-radius: 22px; }
-	#me .av { width: 104px; height: 104px; border: 6px solid #fff; font-size: 44px; }
-	#me .w { flex: 1; min-width: 0; }
-	#me .w b { display: block; font: 900 40px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	#me .w span { font: 800 30px 'Montserrat'; color: var(--yellow); }
-	#me .g { font: 900 50px 'Montserrat'; color: #7dff6b; text-shadow: 0 4px 0 rgba(0,0,0,.3); }
-	#me.pop { animation: bump .35s cubic-bezier(.2,1.6,.4,1); }
-	#me.idle .w b { font-size: 34px; } #me.idle .av { background: rgba(255,255,255,.2); }
+	/* city ranking: big rows, leader in gold */
+	#cities { position: absolute; top: 930px; left: 40px; right: 40px; display: flex; flex-direction: column; gap: 14px; }
+	.c { position: relative; height: 100px; display: flex; align-items: center; gap: 18px; padding: 0 26px 0 20px; border-radius: 22px; background: var(--card); overflow: hidden; isolation: isolate; }
+	.c .fill { position: absolute; inset: 0 auto 0 0; z-index: -1; transition: width .6s; background: var(--bar); }
+	.c:nth-child(1) { color: var(--ink); } .c:nth-child(1) .fill { background: var(--gold); }
+	.c .n { width: 44px; font: 900 50px 'Montserrat'; text-align: center; }
+	.c .p { background: #fff; color: var(--ink); border: 4px solid var(--ink); border-radius: 10px; font: 900 40px/58px 'Montserrat'; width: 104px; text-align: center; }
+	.c .nm { flex: 1; font: 900 50px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.c .avs { display: flex; padding-left: 14px; }
+	.c .avs .av { width: 72px; height: 72px; border: 4px solid #fff; margin-left: -16px; font-size: 30px; }
+	.c .avs .av:nth-child(n+4) { display: none; }
+	.c .v { font: 900 50px 'Montserrat'; font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
+	.c.ghost { opacity: .35; color: #fff; }
 
-	/* 4. city ranking with the members' photos */
-	h4 { position: absolute; left: 44px; font: 900 26px 'Montserrat'; letter-spacing: 3px; opacity: .85; }
-	#cities { position: absolute; top: 904px; left: 40px; right: 40px; display: flex; flex-direction: column; gap: 10px; }
-	.c { position: relative; height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 18px 0 10px; border-radius: 14px; background: rgba(0,0,0,.25); overflow: hidden; isolation: isolate; }
-	.c .fill { position: absolute; inset: 0 auto 0 0; z-index: -1; transition: width .6s; background: var(--blue); }
-	.c:nth-child(1) .fill { background: var(--yellow); } .c:nth-child(2) .fill { background: var(--red); } .c:nth-child(3) .fill { background: var(--green); }
-	.c .n { width: 36px; font: 900 32px 'Montserrat'; text-align: center; }
-	.c .p { background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 8px; font: 900 28px/40px 'Montserrat'; width: 72px; text-align: center; }
-	.c .nm { flex: 1; font: 900 32px 'Montserrat'; text-shadow: 0 3px 0 rgba(0,0,0,.25); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.c .avs { display: flex; padding-left: 10px; }
-	.c .avs .av { width: 46px; height: 46px; border: 3px solid #fff; margin-left: -10px; font-size: 20px; }
-	.c .v { font: 900 32px 'Montserrat'; font-variant-numeric: tabular-nums; text-shadow: 0 3px 0 rgba(0,0,0,.25); min-width: 96px; text-align: right; }
-	.c.ghost { opacity: .4; }
-
-	/* 5. top players */
-	#players { position: absolute; top: 1248px; left: 40px; right: 40px; display: flex; justify-content: space-between; }
-	.pl { width: 180px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
-	.pl .av { width: 112px; height: 112px; border: 6px solid #fff; font-size: 46px; box-shadow: 0 6px 0 rgba(0,0,0,.3); }
-	.pl:first-child .av { border-color: var(--yellow); }
-	.pl .rk { margin-top: -24px; background: var(--ink); border: 3px solid #fff; border-radius: 20px; padding: 0 12px; font: 900 22px/30px 'Montserrat'; position: relative; }
-	.pl:first-child .rk { background: var(--yellow); color: var(--ink); }
-	.pl .who { font: 800 22px 'Montserrat'; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.pl .s { font: 900 24px 'Montserrat'; color: var(--yellow); }
-	.pl.ghost { opacity: .35; }
-
-	/* follow / gift spotlight */
-	#spot { position: absolute; top: 396px; left: 40px; right: 40px; height: 450px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--yellow); color: var(--ink); border-radius: 26px; box-shadow: 0 12px 0 rgba(0,0,0,.3); z-index: 8; }
+	/* follow / gift: takes over the player card */
+	#spot { position: absolute; top: 400px; left: 40px; right: 40px; height: 500px; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--gold); color: var(--ink); border-radius: 36px; z-index: 8; text-align: center; }
 	#spot.show { display: flex; animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
-	#spot .av { width: 190px; height: 190px; border: 9px solid var(--ink); font-size: 80px; }
-	#spot h2 { font: 900 52px/1.05 'Montserrat'; text-align: center; }
-	#spot p { font: 900 34px 'Montserrat'; background: var(--ink); color: #fff; padding: 8px 24px; border-radius: 12px; }
+	#spot .av { width: 260px; height: 260px; border: 12px solid var(--ink); font-size: 110px; }
+	#spot h2 { font: 900 62px/1.05 'Montserrat'; }
+	#spot p { font: 900 42px 'Montserrat'; background: var(--ink); color: #fff; padding: 10px 28px; border-radius: 14px; }
 
 	/* round over */
-	#win { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--bg); z-index: 9; }
+	#win { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: var(--bg); z-index: 9; }
 	#win.show { display: flex; }
-	#win h3 { font: 900 44px 'Montserrat'; letter-spacing: 6px; color: var(--yellow); }
-	#win .plate b { font-size: 190px; line-height: 230px; padding: 0 50px; }
-	#win .plate i { width: 80px; font-size: 38px; }
-	#win h1 { font: 900 100px/1 'Montserrat'; text-align: center; text-shadow: 0 8px 0 rgba(0,0,0,.3); }
-	#win .mvps { display: flex; gap: 30px; }
-	#win .mvp { width: 200px; display: flex; flex-direction: column; align-items: center; gap: 8px; font: 800 26px 'Montserrat'; text-align: center; }
-	#win .mvp .av { width: 130px; height: 130px; border: 6px solid #fff; font-size: 54px; }
-	#win .next { font: 800 30px 'Montserrat'; opacity: .85; }
+	#win h3 { font: 900 50px 'Montserrat'; letter-spacing: 6px; color: var(--gold); }
+	.plate { display: inline-flex; align-items: stretch; background: #fff; border: 12px solid #000; border-radius: 30px; overflow: hidden; }
+	.plate i { width: 80px; background: #1f4fd1; color: #fff; font: 900 38px 'Montserrat'; font-style: normal; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 20px; }
+	.plate b { color: var(--ink); font: 900 200px/240px 'Montserrat'; padding: 0 50px; }
+	#win h1 { font: 900 110px/1 'Montserrat'; text-align: center; }
+	#win .mvps { display: flex; gap: 34px; }
+	#win .mvp { width: 220px; display: flex; flex-direction: column; align-items: center; gap: 10px; font: 800 30px 'Montserrat'; text-align: center; }
+	#win .mvp .av { width: 170px; height: 170px; border: 8px solid var(--gold); font-size: 70px; }
+	#win .next { font: 800 34px 'Montserrat'; color: #b9b9c6; }
 	#confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
 </style>
 </head>
 <body>
 <div id="stage">
-	<div id="cta"><div class="t">YORUMA PLAKANI YAZ 👇<small>06 · 34 · 35… &nbsp; ❤️ +1 &nbsp; ➕ takip +50 &nbsp; 🌹 ×100</small></div><div id="clock">5:00</div></div>
+	<div id="cta"><div class="t">YORUMA PLAKANI YAZ<small>örnek: 06 · 34 · 35 &nbsp;·&nbsp; 🌹 gül ×100</small></div><div id="clock">5:00</div></div>
 	<div id="hero"><svg id="hmap" viewBox="0 0 1000 440" preserveAspectRatio="xMidYMid meet"></svg><div class="lab" id="hlab">🏆 LİDER ŞEHİR</div><div class="row" id="hrow"></div></div>
 	<div id="me" class="idle"></div>
 	<h4 style="top:864px">ŞEHİR SIRALAMASI</h4>

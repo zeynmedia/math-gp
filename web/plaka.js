@@ -77,7 +77,7 @@ window.ttEvent = (e) => {
 			showMe(name, `→ ${cityLabel(u.city)}`, PTS.comment);
 		} else if (Date.now() - (nudged.get(name) || 0) > 20000) {
 			nudged.set(name, Date.now());
-			showMe(name, 'plakanı yaz! örnek: <b style="color:#fff">06</b>', 0, true);
+			showMe(name, 'plakanı yaz! örnek: 06', 0, true);
 		}
 	} else if (e.type === 'like') {
 		const n = Math.min(LIKE_CAP, e.count || 1) * PTS.like;
@@ -154,7 +154,7 @@ render = () => { if (!renderQueued) { renderQueued = true; requestAnimationFrame
 function idleMe() {
 	if (users.size) return;
 	const m = $('me'); m.className = 'idle';
-	m.innerHTML = `<span class="av">👤</span><div class="w"><b>Yorum yaz, BURADA SEN ÇIK!</b><span>fotoğrafın ve adın ekrana gelir</span></div>`;
+	m.innerHTML = `<span class="av">👤</span><div class="w"><b>YORUM YAZ,<br>BURADA SEN ÇIK!</b><span>fotoğrafın dev gibi burada</span></div>`;
 }
 
 // ---------- rounds ----------
