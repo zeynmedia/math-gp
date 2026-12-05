@@ -37,7 +37,10 @@ BOARD = ROOT / "data" / "leaderboard.json"
 KEYFILE = Path(__file__).with_name("key.txt")
 TIKTOK_FILE = Path(__file__).with_name("tiktok.txt")
 TIKTOK_USER_FILE = Path(__file__).with_name("tiktok_user.txt")
-PORT, DEBUG_PORT, VOICE_PORT = 8765, 9333, 8766
+PORT, DEBUG_PORT, VOICE_PORT, SPEAKER_PORT = 8765, 9333, 8766, 8767
+# MGP_SPEAKERS=1: the stream's own sound (music + commentary) also plays on this PC's speakers, so an app that captures
+# the screen and system audio (TikTok LIVE Studio) carries it. Uses ffplay, which ships with ffmpeg.
+SPEAKERS = os.environ.get("MGP_SPEAKERS") == "1"
 FPS = int(os.environ.get("MGP_FPS") or 30)
 OUT_H = 1920 if os.environ.get("MGP_OUT") == "1080" else 1280
 OUT_W = OUT_H * 9 // 16
@@ -236,18 +239,30 @@ def start_ffmpeg(key, enc, voice=False):
                  "[md][v2]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]", "-map", "0:v", "-map", "[a]"]
     else:
         audio_in, audio = [], ["-map", "0:v", "-map", "1:a", "-af", "volume=0.35"]
-    targets = [f"rtmp://a.rtmp.youtube.com/live2/{key}"] + ([tiktok_url()] if tiktok_url() else [])
+    targets = [f"[f=flv:onfail=ignore]rtmp://a.rtmp.youtube.com/live2/{key}"] + ([f"[f=flv:onfail=ignore]{tiktok_url()}"] if tiktok_url() else [])
     if os.environ.get("MGP_DRY"):
-        out = ["-t", "25", "-y", os.environ["MGP_DRY"]]
-    elif len(targets) == 1:
-        out = ["-f", "flv", targets[0]]
-    else:  # one encode, two platforms; if TikTok drops, YouTube keeps going
-        out = ["-flags", "+global_header", "-f", "tee", "|".join(f"[f=flv:onfail=ignore]{t}" for t in targets)]
+        targets = [f"[f=mp4:onfail=ignore]{Path(os.environ['MGP_DRY']).as_posix()}"]
+    if SPEAKERS:  # audio only, over local UDP to ffplay
+        targets.append(f"[f=mpegts:select=a:onfail=ignore]udp://127.0.0.1:{SPEAKER_PORT}?pkt_size=1316")
+    # one encode for every destination; if one drops (TikTok, speakers), the others keep going
+    out = (["-t", "25"] if os.environ.get("MGP_DRY") else []) + ["-flags", "+global_header", "-f", "tee", "|".join(targets)]
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *video_in,
            "-f", "concat", "-safe", "0", "-i", str(lst), *audio_in, *audio,
            *vf, *enc, "-g", str(FPS * 2),
            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", *out]
     return subprocess.Popen(cmd, stdin=None if GPU else subprocess.PIPE)
+
+
+def start_speakers():
+    """ffplay without a window, listening for the stream's audio; Windows plays it on the default output device."""
+    if not SPEAKERS:
+        return None
+    if not shutil.which("ffplay"):
+        log("hoparlör modu kapalı: ffplay bulunamadı (ffmpeg'in tam paketiyle gelir)")
+        return None
+    return subprocess.Popen(["ffplay", "-hide_banner", "-loglevel", "error", "-nodisp", "-fflags", "nobuffer", "-flags", "low_delay",
+                             "-probesize", "32768", "-analyzeduration", "0", "-i", f"udp://127.0.0.1:{SPEAKER_PORT}?fifo_size=100000&overrun_nonfatal=1"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def save_board(page):
@@ -287,18 +302,22 @@ def main():
     spiker = Commentator(log)
     enc = encoder_args()
     feed_stop = threading.Event()
+    speaker = None
 
     def launch():
-        nonlocal feed_stop
+        nonlocal feed_stop, speaker
         feed_stop.set()
         feed_stop = threading.Event()
+        if speaker:  # a fresh player per ffmpeg run: a restarted stream starts its clock again
+            speaker.kill()
+        speaker = start_speakers()
         proc = start_ffmpeg(key, enc, spiker.enabled)
         if spiker.enabled:
             threading.Thread(target=spiker.feed, args=(VOICE_PORT, feed_stop), daemon=True).start()
         return proc
 
     ff = launch()
-    log(f"yayın başladı → YouTube{' + TikTok' if tiktok_url() else ''} ({OUT_W}x{OUT_H} @ {FPS}fps). Kapatmak için Ctrl+C")
+    log(f"yayın başladı → YouTube{' + TikTok' if tiktok_url() else ''}{' + hoparlör' if SPEAKERS else ''} ({OUT_W}x{OUT_H} @ {FPS}fps). Kapatmak için Ctrl+C")
     next_events = time.time()
 
     next_frame, next_report, next_save, fed, sent = time.time(), time.time() + 10, time.time() + 600, 0, 0
@@ -341,6 +360,8 @@ def main():
         save_board(page)
         feed_stop.set()
         ff.terminate()
+        if speaker:
+            speaker.kill()
         chrome.terminate()
 
 

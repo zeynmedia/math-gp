@@ -18,6 +18,8 @@ powercfg /change hibernate-timeout-ac 0 >nul 2>&1
 
 rem MGP_DISPLAY: which display to stream (0 = first). It must be portrait 1080x1920 (rotated monitor or virtual display).
 set MGP_MODE=gpu
+rem TikTok LIVE Studio captures the screen + system sound: play the stream audio on the speakers too
+set MGP_SPEAKERS=1
 if "%MGP_DISPLAY%"=="" set MGP_DISPLAY=0
 
 :loop
