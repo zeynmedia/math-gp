@@ -79,6 +79,24 @@
 	.lb .nm i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-left: 8px; }
 	.lb .ct { font: 400 42px 'Bebas Neue'; color: #ffcf3f; }
 	#next { font: 700 30px 'Titillium Web'; opacity: 0.85; margin-top: 8px; }
+	#howto, #toast { display: none; }
+	/* TikTok layout: TikTok draws its header over the top ~230px, comments over the bottom-left and buttons on the right */
+	body.tt #brand, body.tt #feed, body.tt #camtag, body.tt #place, body.tt #hint { display: none; }
+	body.tt #qbox { top: 250px; }
+	body.tt #lap { top: 500px; right: 50px; }
+	body.tt #howto { display: block; position: absolute; top: 500px; left: 50px; right: 260px; font: 900 34px/1.15 'Titillium Web'; text-shadow: 0 3px 10px #000, 0 0 18px #000; }
+	body.tt #howto b { color: #ffcf3f; }
+	body.tt #solver { top: 610px; }
+	body.tt #timer { top: 500px; }
+	body.tt #vote { top: 600px; }
+	body.tt #tower { top: 680px; left: 30px; width: 560px; }
+	body.tt .trow { width: 560px; height: 86px; background: rgba(12,12,18,0.62); } body.tt .trow.lead { background: rgba(225,6,0,0.75); }
+	body.tt .trow .n { font-size: 32px; line-height: 1; }
+	body.tt .trow .who { display: block; font: 700 22px 'Titillium Web'; color: #e6e8f0; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; margin-top: 4px; }
+	body.tt #toast { display: flex; position: absolute; top: 1160px; left: 30px; right: 330px; flex-direction: column; gap: 10px; }
+	.tst { background: rgba(10,10,16,0.88); border-left: 10px solid #ffcf3f; padding: 10px 18px; font: 800 32px 'Titillium Web'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: pop 0.25s ease-out; transition: opacity 0.4s; }
+	.tst em { font-style: normal; font-weight: 900; } .tst b { color: #ffcf3f; }
+	.tst.out { opacity: 0; }
 </style>
 <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -99,6 +117,8 @@
 	<div class="ui" id="camtag"></div>
 	<div class="ui" id="feed"></div>
 	<div class="ui" id="hint"></div>
+	<div class="ui" id="howto">🎮 Soruların cevabını <b>YORUMA YAZ</b> → takımın hızlanır!<br>İlk yorumunla bir takıma girersin 🏎️</div>
+	<div class="ui" id="toast"></div>
 	<div class="ui" id="lights"></div>
 	<div class="ui" id="go">GO!</div>
 	<div class="ui" id="vote"></div>

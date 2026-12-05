@@ -14,6 +14,9 @@ const LAP_PER_1000 = 0.045;                              // 1000 points = 4.5% o
 const ACTIVE_S = 180;
 const VOTE_S = Number(params.get('vote') || 22);
 const BOT_TARGET = Number(params.get('bots') ?? 8);
+// ?layout=tiktok: UI kept clear of TikTok's own overlays (header on top, comments bottom-left, buttons on the right)
+const TT = params.get('layout') === 'tiktok';
+if (TT) document.body.classList.add('tt');
 const TEAMS = [
 	{id: 'stars', name: 'STARS', short: 'STR', color: 0xffc800, css: '#ffc800', num: 1},
 	{id: 'zore', name: 'ZORE', short: 'ZOR', color: 0xe10600, css: '#ff2a1f', num: 2},
@@ -101,15 +104,21 @@ function points(ms, streak, mult) {
 window.chatMessage = (user, text, bot = false, ts = null) => {
 	const now = performance.now();
 	if (banned(user)) return null;
+	const fresh = !state.members.has(user);
 	const m = state.members.get(user) || assign(user, now, bot);
 	m.lastSeen = now;
+	if (fresh && !bot) toast(`👋 <em style="color:${m.team.css}">${esc(user)}</em> → ${m.team.name} takımında!`, m.team.css);
 	if (state.phase === 'vote') return castVote(user, text);
 	if (state.phase !== 'race') return null;
 	const n = parseInt(String(text).replace(/[^\d-]/g, ''), 10);
-	if (Number.isNaN(n)) return null;
+	if (Number.isNaN(n)) {
+		if (!bot && !fresh) toast(`💬 ${esc(user)}: cevabı <b>RAKAMLA</b> yaz 👆 örn. ${state.qs[0]?.answer ?? 12}`);
+		return null;
+	}
 	const q = state.qs.find((x) => x.answer === n && !x.closed && !x.answered.has(user));
 	const sent = ts || Date.now();
 	if (!q) {
+		if (!bot && !state.qs.some((x) => x.answer === n)) toast(`❌ <em style="color:${m.team.css}">${esc(user)}</em>: ${n} yanlış, tekrar dene!`, '#ff4b4b');
 		for (const x of state.qs) if (!x.closed && !x.answered.has(user) && x.kind === 'easy') { x.answered.add(user); m.streak = 0; }
 		return null;
 	}
@@ -268,6 +277,13 @@ function finish(winner) {
 }
 
 // ---------- feed / sound / tower ----------
+const toasts = [];
+function toast(html, color = '#ffcf3f') {
+	const el = $('toast'); if (!el) return;
+	const d = document.createElement('div'); d.className = 'tst'; d.style.borderColor = color; d.innerHTML = html; el.prepend(d);
+	while (el.children.length > 3) el.lastChild.remove();
+	setTimeout(() => d.classList.add('out'), 3800); setTimeout(() => d.remove(), 4300);
+}
 function feed(html) {
 	const el = $('feed'), d = document.createElement('div'); d.className = 'fi'; d.innerHTML = html; el.prepend(d);
 	[...el.children].forEach((c, i) => { c.style.top = i * 38 + 'px'; c.style.opacity = i > 4 ? 0 : 1 - i * 0.18; });
@@ -284,17 +300,22 @@ function beep(f, d) {
 }
 TEAMS.forEach((t) => {
 	const r = document.createElement('div'); r.className = 'trow'; r.id = 't-' + t.id;
-	r.innerHTML = `<div class="p"></div><div class="c" style="background:${t.css}"></div><div class="n">${t.short}</div><div class="g"></div>`;
+	r.innerHTML = `<div class="p"></div><div class="c" style="background:${t.css}"></div><div class="n">${TT ? t.name : t.short}<small class="who"></small></div><div class="g"></div>`;
 	$('tower').appendChild(r);
 });
 function renderTower() {
 	const order = [...state.cars].sort((a, b) => b.dist - a.dist), sizes = teamSizes(performance.now()), speed = world.L / BASE_LAP_S;
 	order.forEach((c, i) => {
 		const r = $('t-' + c.team.id);
-		r.style.top = i * 66 + 'px';
+		r.style.top = i * (TT ? 92 : 66) + 'px';
 		r.classList.toggle('lead', i === 0);
 		r.querySelector('.p').textContent = i + 1;
 		r.querySelector('.g').innerHTML = (i === 0 ? T.leader : `+${((order[0].dist - c.dist) / speed).toFixed(1)}s`) + `<br>👥${sizes[c.team.id]} · ${c.points.toLocaleString('en')}`;
+		if (TT) {  // names stay on screen, so newcomers see real people playing
+			const who = [...state.members.entries()].filter(([u, m]) => m.team === c.team && !banned(u)).sort((a, b) => b[1].points - a[1].points).slice(0, 3).map(([u]) => u);
+			const txt = who.length ? who.join(' · ') : 'boş · yorum yaz, katıl!';
+			const el = r.querySelector('.who'); if (el.textContent !== txt) el.textContent = txt;
+		}
 	});
 	const lap = Math.min(LAPS, Math.floor(order[0].dist / world.L) + 1);
 	if (state.phase === 'race') {
