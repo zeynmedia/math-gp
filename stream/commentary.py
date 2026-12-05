@@ -104,7 +104,7 @@ def line_for(e):
     if k == "ag_gift":
         return f"{spoken_name(e['user'])} {e['gift']} attı! Hücresi bölündü, saldırıya geçti!"
     if k == "ag_cta":
-        return random.choice(["Yoruma sol, sağ, yukarı ya da aşağı yaz, hücreni sen yönet!", "Beğenilere bas, hücren büyüsün!", "Takip et, hücren altın olsun!", "Bir gül at, hücren bölünüp saldırsın!"])
+        return random.choice(["Ne kadar çok yorum, o kadar büyük hücre! Yazmaya devam!", "Beğenilere bas, hücren büyüsün!", "Takip et, hücren altın olsun!", "Bir gül at, hücren bölünüp saldırsın!"])
     if k == "mr_lobby":
         return random.choice(["Yeni yarış geliyor! Yoruma bir şey yaz, bilyen piste düşsün!", "Bilyeler dizildi! Yorum yaz, sen de katıl!"])
     if k == "mr_go":

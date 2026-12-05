@@ -1,7 +1,7 @@
 // YUTARIM: a fast cell-eating arena for TikTok LIVE. Every viewer who comments gets a cell with their profile photo.
-// Cells steer themselves (hunt smaller cells, flee bigger ones, graze); viewers take over by commenting:
-//   sol / sağ / yukarı / aşağı  steer for a few seconds     böl  split toward the nearest prey     at  eject mass
-// Likes feed your cell, a follow gives mass and a gold rim, a gift gives a lot of mass and a split attack.
+// Cells play themselves (hunt smaller cells, split onto prey, flee bigger ones, graze). Viewers grow their cell by
+// spamming: every comment and like feeds it, a follow gives mass and a gold rim, a gift gives a lot of mass and a split
+// attack. Each comment/like also swings the camera to that viewer for a moment.
 // Green spiky cells pop anything big into many pieces; feed one with ejected mass and it fires a new one.
 // Pieces merge back quickly. Timed games; the winner stays pinned on the scoreboard during the next game.
 // The camera follows one player up close (joiners first, then whoever just ate, then the leader).
@@ -67,8 +67,6 @@ function setupArena() {
 }
 
 // ---------------------------------------------------------------- viewers
-const DIRS = [[['sol', 'left', '⬅', '◀', 'a'], -1, 0], [['sağ', 'sag', 'right', '➡', '▶', 'd'], 1, 0], [['yukarı', 'yukari', 'up', '⬆', '🔼'], 0, -1], [['aşağı', 'asagi', 'aşagı', 'down', '⬇', '🔽'], 0, 1]];
-const words = (t) => String(t).toLocaleLowerCase('tr').split(/[\s,.!?]+/);
 window.ttEvent = (e) => {
 	if (phase !== 'play') return;
 	const name = String(e.name || e.id || 'izleyici');
@@ -79,16 +77,9 @@ window.ttEvent = (e) => {
 		emit('ag_join', {user: name});
 		balanceBots();
 	}
-	if (e.type === 'comment') {
-		const t = String(e.text || ''), ws = words(t);
-		const c = centre(p);
-		for (const [keys, dx, dy] of DIRS) if (c && keys.some((k) => ws.includes(k) || (k.length === 1 && /\p{Extended_Pictographic}/u.test(k) && t.includes(k)))) {
-			p.target = {x: clamp(c.x + dx * 900, 0, WORLD), y: clamp(c.y + dy * 900, 0, WORLD)}; p.steerUntil = Date.now() + 4000;
-		}
-		if (ws.some((w) => ['böl', 'bol', 'split', 'space'].includes(w))) splitAttack(p);
-		if (ws.some((w) => ['at', 'w', 'yem', 'eject'].includes(w))) eject(p, 4);
-		grow(p, 3);
-	} else if (e.type === 'like') grow(p, Math.min(20, 2 + (e.count || 1) * 2));
+	if (e.type === 'comment') { grow(p, 12); bumpCam(p); }
+	else if (e.type === 'share') { grow(p, 60); bumpCam(p); }
+	else if (e.type === 'like') { grow(p, Math.min(40, 3 + (e.count || 1) * 3)); bumpCam(p); }
 	else if (e.type === 'follow') {
 		p.gold = true; grow(p, 300);
 		spotlight(name, 'TAKİP ETTİ!', '+300 · ALTIN hücre 🥇');
@@ -103,6 +94,8 @@ window.ttEvent = (e) => {
 window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user, text});
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
+// every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
+function bumpCam(p) { const now = Date.now(); if (p.alive && camP !== p && now - camSince > 2500) { camOn(p, 3500); } }
 function grow(p, m) { const c = biggest(p); if (c) c.mass = Math.min(MAX_MASS, c.mass + m); }
 function mergeDelay(mass) { return 5000 + mass * 0.6; }   // fast merges keep it frantic
 function splitCell(c, dx, dy, power = 1500) {
@@ -267,8 +260,8 @@ function died(victim, eater) {
 
 // ---------------------------------------------------------------- camera
 const cam = {x: WORLD / 2, y: WORLD / 2, z: 0.5};
-let camP = null, camUntil = 0;
-function camOn(p, ms) { if (p?.alive) { camP = p; camUntil = Date.now() + ms; } }
+let camP = null, camUntil = 0, camSince = 0;
+function camOn(p, ms) { if (p?.alive) { if (camP !== p) camSince = Date.now(); camP = p; camUntil = Date.now() + ms; } }
 function chooseCam(now) {
 	if (camP?.alive && now < camUntil) return;
 	const alive = [...players.values()].filter((p) => p.alive);
@@ -279,7 +272,10 @@ function chooseCam(now) {
 	const hunter = pool.filter((p) => now - p.ateAt < 2000).sort((a, b) => massOf(b) - massOf(a))[0];
 	if (hunter) return camOn(hunter, 4000);
 	// otherwise rotate through humans (everyone gets screen time), falling back to the leader
-	if (humans.length) { humans.sort((a, b) => (a.camAt || 0) - (b.camAt || 0)); const p = humans[0]; p.camAt = now; return camOn(p, 7000); }
+	if (humans.length) { humans.sort((a, b) => (a.camAt || 0) - (b.camAt || 0)); const p = humans[0]; p.camAt = now; return camOn(p, 5000); }
+	// nobody watching: tour the arena, biggest fights first
+	const pick = alive.sort((a, b) => massOf(b) - massOf(a))[Math.floor(Math.random() * Math.min(4, alive.length))];
+	if (pick) return camOn(pick, 5000);
 	camOn(alive.sort((a, b) => massOf(b) - massOf(a))[0], 7000);
 }
 function updateCam(dt, now) {
@@ -453,5 +449,4 @@ if (params.get('demo')) {
 	names.forEach((n, i) => setTimeout(() => window.ttEvent({type: 'comment', name: n, text: 'selam'}), 300 + i * 300));
 	setInterval(() => window.ttEvent({type: 'like', name: names[Math.floor(Math.random() * names.length)], count: 3}), 600);
 	setTimeout(() => window.ttEvent({type: 'gift', name: 'kral35', gift: 'Gül', diamonds: 5}), Number(params.get('giftAt') || 12000));
-	setTimeout(() => window.ttEvent({type: 'comment', name: 'kral35', text: 'böl'}), 16000);
 }
