@@ -1,34 +1,29 @@
-// Plaka Savaşı: TikTok LIVE viewers fight for their city. Comment your plate code to join, likes/follows/shares score.
+// Plaka Savaşı: TikTok LIVE viewers fight for their city. Comment your plate code to join; every comment, like,
+// follow, share and gift scores for your city. One glance: the leader in the middle, YOU right under it, then rankings.
 // Events come from stream/pc.py (TikTokLive) through window.ttEvent; window.chatMessage keeps YouTube chat working.
 const params = new URLSearchParams(location.search);
 const ROUND_S = Number(params.get('round') || 300);
 const WIN_S = 12;
-const PTS = {comment: 5, like: 1, follow: 50, share: 30, giftCoin: 100};  // a 1-coin rose = 100 points, bigger gifts scale up
-const COMMENT_GAP_MS = 250;    // spam is the game: every comment scores (this only drops exact double-sends)
-const LIKE_CAP = 15;           // per like burst
+const PTS = {comment: 5, like: 1, follow: 50, share: 30, giftCoin: 100};  // a 1-coin rose = 100 points
+const LIKE_CAP = 15;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const pad = (n) => String(n).padStart(2, '0');
+const up = (s) => s.toLocaleUpperCase('tr');
 const norm = (s) => String(s).toLocaleLowerCase('tr').replace(/[çğıöşüâî]/g, (c) => ({ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i'})[c]);
 
-// ---------- map ----------
 const geo = await (await fetch('plaka/tr.json')).json();
 const CITY = new Map(geo.cities.map((c) => [c.code, c]));
-const byName = new Map();
-for (const c of geo.cities) { byName.set(norm(c.name), c.code); }
-byName.set('afyon', 3); byName.set('antep', 27); byName.set('urfa', 63); byName.set('maras', 46); byName.set('izmit', 41); byName.set('adapazari', 54); byName.set('icel', 33); byName.set('istanbul', 34);
-const svg = $('map'), NS = 'http://www.w3.org/2000/svg';
-const pathOf = new Map();
-for (const c of geo.cities) {
-	const p = document.createElementNS(NS, 'path'); p.setAttribute('d', c.d); svg.appendChild(p); pathOf.set(c.code, p);
-}
-const tags = document.createElementNS(NS, 'g'); svg.appendChild(tags);
+const byName = new Map(geo.cities.map((c) => [norm(c.name), c.code]));
+Object.entries({afyon: 3, antep: 27, urfa: 63, maras: 46, izmit: 41, adapazari: 54, icel: 33}).forEach(([k, v]) => byName.set(k, v));
+const NS = 'http://www.w3.org/2000/svg', pathOf = new Map();
+for (const c of geo.cities) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', c.d); $('hmap').appendChild(p); pathOf.set(c.code, p); }
 
 // ---------- state ----------
-const users = new Map();      // name -> {city, avatar, pts, lastComment}
+const users = new Map();      // name -> {city, avatar, pts}
 let score = new Map();        // code -> points this round
-const wins = new Map();       // code -> rounds won tonight
+const wins = new Map();
 let round = 1, endsAt = Date.now() + ROUND_S * 1000, phase = 'play', leader = null, finalCalled = false;
 const events = [];
 function emit(kind, data = {}) { events.push({kind, at: Date.now(), ...data}); if (events.length > 50) events.shift(); }
@@ -41,147 +36,135 @@ function plateIn(text) {
 	for (const w of t.split(/[^a-z]+/)) if (w.length >= 3 && byName.has(w)) return byName.get(w);
 	return null;
 }
-function avatarHtml(u, cls = '') {
-	const info = users.get(u);
-	const ini = esc((u || '?').replace(/^@/, '').slice(0, 1).toUpperCase());
-	return info?.avatar ? `<img class="${cls}" src="${esc(info.avatar)}" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=&quot;ini ${cls}&quot;>${ini}</span>'">` : `<span class="ini ${cls}">${ini}</span>`;
+function av(name) {
+	const u = users.get(name), ini = esc((name || '?').replace(/^@/, '').slice(0, 1).toUpperCase());
+	return u?.avatar ? `<img class="av" src="${esc(u.avatar)}" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=&quot;av&quot;>${ini}</span>'">` : `<span class="av">${ini}</span>`;
 }
+const cityLabel = (code) => `${pad(code)} ${up(CITY.get(code).name)}`;
 
 // ---------- scoring ----------
-function add(user, code, pts, why) {
-	if (phase !== 'play' || !code) return;
-	score.set(code, (score.get(code) || 0) + pts);
-	const u = users.get(user); if (u) u.pts += pts;
-	flyTo(user, code, pts);
-	if (why) card(user, why, pts, why.includes('TAKİP'));
+function add(name, pts) {
+	const u = users.get(name);
+	if (phase !== 'play' || !u?.city) return;
+	score.set(u.city, (score.get(u.city) || 0) + pts);
+	u.pts += pts;
 }
-function join(user, avatar) {
-	let u = users.get(user);
-	if (!u) { u = {city: null, avatar: avatar || '', pts: 0, lastComment: 0}; users.set(user, u); }
-	if (avatar) u.avatar = avatar;
-	return u;
+let meBusyUntil = 0;
+function showMe(name, line, pts, force = false) {
+	if (!force && Date.now() < meBusyUntil) return;  // a join/switch stays readable for a moment before likes overwrite it
+	if (force) meBusyUntil = Date.now() + 1500;
+	const m = $('me');
+	m.className = '';
+	m.innerHTML = `${av(name)}<div class="w"><b>${esc(name.slice(0, 22))}</b><span>${line}</span></div>${pts ? `<div class="g">+${pts.toLocaleString('tr')}</div>` : ''}`;
+	void m.offsetWidth; m.classList.add('pop');
 }
+const nudged = new Map();
 
 window.ttEvent = (e) => {
-	const name = e.name || e.id || 'izleyici';
-	const u = join(name, e.avatar);
+	const name = String(e.name || e.id || 'izleyici');
+	let u = users.get(name);
+	if (!u) { u = {city: null, avatar: '', pts: 0}; users.set(name, u); }
+	if (e.avatar) u.avatar = e.avatar;
 	if (e.type === 'comment') {
 		const code = plateIn(e.text || '');
 		if (code && code !== u.city) {
 			const first = !u.city; u.city = code;
-			card(name, `${first ? 'katıldı' : 'geçti'} → <b>${pad(code)} ${esc(CITY.get(code).name)}</b>`, PTS.comment);
+			add(name, PTS.comment);
+			showMe(name, `${first ? 'katıldı' : 'geçti'} → ${cityLabel(code)}`, PTS.comment, true);
 			if (first) emit('pk_join', {user: name, city: CITY.get(code).name});
-			add(name, code, PTS.comment); u.lastComment = Date.now();
-		} else if (u.city && Date.now() - u.lastComment > COMMENT_GAP_MS) {
-			add(name, u.city, PTS.comment); u.lastComment = Date.now();
-		} else if (!u.city) nudge(name);
+		} else if (u.city) {
+			add(name, PTS.comment);
+			showMe(name, `→ ${cityLabel(u.city)}`, PTS.comment);
+		} else if (Date.now() - (nudged.get(name) || 0) > 20000) {
+			nudged.set(name, Date.now());
+			showMe(name, 'plakanı yaz! örnek: <b style="color:#fff">06</b>', 0, true);
+		}
 	} else if (e.type === 'like') {
-		if (u.city) add(name, u.city, Math.min(LIKE_CAP, e.count || 1) * PTS.like); else nudge(name);
+		const n = Math.min(LIKE_CAP, e.count || 1) * PTS.like;
+		if (u.city) { add(name, n); showMe(name, `❤️ → ${cityLabel(u.city)}`, n); }
 	} else if (e.type === 'follow') {
-		spotlight(name, u.city);
+		spotlight(name, u.city, 'TAKİP ETTİ!', PTS.follow);
 		emit('pk_follow', {user: name, city: u.city ? CITY.get(u.city).name : null});
-		if (u.city) add(name, u.city, PTS.follow, `<b>TAKİP ETTİ</b> → ${esc(CITY.get(u.city).name)}`); else card(name, '<b>TAKİP ETTİ</b> · plakanı yaz!', 0, true);
+		add(name, PTS.follow);
 	} else if (e.type === 'share') {
-		if (u.city) add(name, u.city, PTS.share, `<b>paylaştı</b> → ${esc(CITY.get(u.city).name)}`);
+		add(name, PTS.share);
+		if (u.city) showMe(name, `paylaştı → ${cityLabel(u.city)}`, PTS.share, true);
 	} else if (e.type === 'gift') {
-		const coins = Math.max(1, e.diamonds || 1), pts = coins * PTS.giftCoin;
-		spotlight(name, u.city, `${esc(e.gift || 'HEDİYE')} ATTI! ×${pts}`, pts);
+		const pts = Math.max(1, e.diamonds || 1) * PTS.giftCoin;
+		spotlight(name, u.city, `${esc(up(e.gift || 'hediye'))} ATTI!`, pts);
 		emit('pk_gift', {user: name, gift: e.gift || 'hediye', pts, city: u.city ? CITY.get(u.city).name : null});
-		if (u.city) add(name, u.city, pts, `<b>${esc(e.gift || 'hediye')}</b> → ×${pts}`); else card(name, `<b>${esc(e.gift || 'hediye')}</b> · plakanı yaz, puan şehrine gitsin!`, 0, true);
+		add(name, pts);
 	}
+	render();
 };
 window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user, text});
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
-const nudged = new Map();
-function nudge(name) {
-	if (Date.now() - (nudged.get(name) || 0) < 60000) return;
-	nudged.set(name, Date.now());
-	card(name, 'plakanı yaz, puanın şehrine gitsin! <b>örn. 06</b>', 0);
-}
-
-// ---------- UI ----------
-function card(user, html, pts, follow = false) {
-	const el = $('events'), d = document.createElement('div');
-	d.className = 'ev' + (follow ? ' follow' : '');
-	d.innerHTML = `${avatarHtml(user)}<div><b>${esc(user.slice(0, 18))}</b><br>${html}</div>${pts ? `<span class="pts">+${pts}</span>` : ''}`;
-	el.prepend(d);
-	while (el.children.length > 4) el.lastChild.remove();
-	setTimeout(() => d.classList.add('out'), 4200); setTimeout(() => d.remove(), 4700);
-}
-const stage = $('stage');
-let flying = 0;
-function flyTo(user, code, pts) {
-	const c = CITY.get(code), card = $('mapcard');
-	if (flying >= 14) { const p = pathOf.get(code); p.classList.remove('hit'); void p.getBBox(); p.classList.add('hit'); return; }
-	flying++; setTimeout(() => flying--, 1000);
-	const tx = card.offsetLeft + c.cx, ty = card.offsetTop + 20 + c.cy;
-	const info = users.get(user);
-	const f = document.createElement(info?.avatar ? 'img' : 'div'); f.className = 'fly';
-	if (info?.avatar) { f.src = info.avatar; f.referrerPolicy = 'no-referrer'; f.onerror = () => { f.removeAttribute('src'); }; } else f.textContent = user.slice(0, 1).toUpperCase();
-	Object.assign(f.style, {left: '700px', top: '1300px', transform: 'scale(1.2)'});
-	stage.appendChild(f);
-	requestAnimationFrame(() => requestAnimationFrame(() => Object.assign(f.style, {left: tx + 'px', top: ty + 'px', transform: 'scale(0.55)'})));
-	setTimeout(() => {
-		f.style.opacity = 0; setTimeout(() => f.remove(), 300);
-		const p = pathOf.get(code); p.classList.remove('hit'); void p.getBBox(); p.classList.add('hit');
-		const t = document.createElement('div'); t.className = 'pop'; t.textContent = `+${pts}`; Object.assign(t.style, {left: tx + 'px', top: ty + 'px'}); stage.appendChild(t); setTimeout(() => t.remove(), 1200);
-	}, 900);
-}
 let spotTimer = 0;
-function spotlight(user, code, title = 'TAKİP ETTİ!', pts = PTS.follow) {
+function spotlight(name, code, title, pts) {
 	const s = $('spot');
-	s.innerHTML = `${avatarHtml(user)}<h2>${esc(user.slice(0, 22))}<br>${title}</h2><p>${code ? `+${pts.toLocaleString('tr')} · ${pad(code)} ${esc(CITY.get(code).name)}` : 'plakanı yaz, puan kazan!'}</p>`;
+	s.innerHTML = `${av(name)}<h2>${esc(name.slice(0, 22))}<br>${title}</h2><p>${code ? `+${pts.toLocaleString('tr')} → ${cityLabel(code)}` : 'şimdi plakanı yaz!'}</p>`;
 	s.classList.remove('show'); void s.offsetWidth; s.classList.add('show');
-	clearTimeout(spotTimer); spotTimer = setTimeout(() => s.classList.remove('show'), 3200);
+	clearTimeout(spotTimer); spotTimer = setTimeout(() => s.classList.remove('show'), 3500);
 }
 
-function heat(v, max) {
-	// land purple -> warm: low scores lilac, high scores towards the answer-tile yellow
-	if (!v) return null;
-	const t = Math.min(1, Math.sqrt(v / max));
-	const a = [140, 90, 220], b = [255, 166, 2];
-	return `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(',')})`;
-}
+// ---------- render ----------
+let lastHero = 'x';
 function render() {
 	const ranked = [...score.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
 	const max = ranked[0]?.[1] || 1;
-	for (const [code, p] of pathOf) {
-		const v = score.get(code) || 0;
-		p.style.fill = heat(v, max) || '';
-		p.classList.toggle('lead', ranked[0]?.[0] === code);
+	const top = ranked[0];
+	// hero
+	const heroKey = top ? `${top[0]}|${top[1]}` : '';
+	if (heroKey !== lastHero) {
+		const changed = lastHero.split('|')[0] !== heroKey.split('|')[0];
+		lastHero = heroKey;
+		$('hrow').innerHTML = top
+			? `<div class="plate"><i>TR</i><b>${pad(top[0])}</b></div><div><div class="city">${esc(up(CITY.get(top[0]).name))}</div><div class="pts">${top[1].toLocaleString('tr')} PUAN ${wins.get(top[0]) ? '· 👑' + wins.get(top[0]) : ''}</div></div>`
+			: `<div class="plate"><i>TR</i><b>??</b></div><div><div class="city">İLK SEN<br>OL!</div></div>`;
+		for (const [code, p] of pathOf) p.classList.toggle('on', top?.[0] === code);
+		if (changed) { const h = $('hero'); h.classList.remove('bump'); void h.offsetWidth; h.classList.add('bump'); }
 	}
-	// plate tags on the top 8
-	tags.innerHTML = ranked.slice(0, 8).map(([code], i) => {
-		const c = CITY.get(code);
-		return `<g class="tag${i === 0 ? ' gold' : ''}" transform="translate(${c.cx},${c.cy})"><circle r="${i === 0 ? 22 : 17}"/><text>${pad(code)}</text></g>`;
+	// cities, with their players' photos
+	const rows = ranked.slice(0, 4);
+	while (rows.length < 4) rows.push(null);
+	$('cities').innerHTML = rows.map((r, i) => {
+		if (!r) return `<div class="c ghost"><div class="fill" style="width:0"></div><div class="n">${i + 1}</div><div class="p">--</div><div class="nm">${i ? '…' : 'ŞEHRİNİ YAZ!'}</div></div>`;
+		const [code, v] = r;
+		const members = [...users.entries()].filter(([, u]) => u.city === code).sort((a, b) => b[1].pts - a[1].pts).slice(0, 4);
+		return `<div class="c"><div class="fill" style="width:${Math.max(20, (100 * v) / max)}%"></div><div class="n">${i + 1}</div><div class="p">${pad(code)}</div><div class="nm">${esc(up(CITY.get(code).name))}</div><div class="avs">${members.map(([n]) => av(n)).join('')}</div><div class="v">${v.toLocaleString('tr')}</div></div>`;
 	}).join('');
-	$('empty').style.display = ranked.length ? 'none' : 'block';
-	// top 3
-	const rows = ranked.slice(0, 3);
-	while (rows.length < 3) rows.push(null);
-	$('board').innerHTML = rows.map((r, i) => {
-		if (!r) return `<div class="row ghost"><div class="fill" style="width:0"></div><div class="pl">--</div><div class="nm">${['ŞEHRİNİ YAZ', 'İKİNCİ KİM?', 'ÜÇÜNCÜ KİM?'][i]}</div></div>`;
-		const [code, v] = r, c = CITY.get(code);
-		const top = [...users.entries()].filter(([, u]) => u.city === code).sort((a, b) => b[1].pts - a[1].pts).slice(0, 3);
-		const crowns = wins.get(code) ? `<span class="cr">👑${wins.get(code)}</span>` : '';
-		return `<div class="row"><div class="fill" style="width:${Math.max(18, (100 * v) / max)}%"></div><div class="pl">${pad(code)}</div><div class="nm">${esc(c.name.toLocaleUpperCase('tr'))} ${crowns}</div><div class="av">${top.map(([n]) => avatarHtml(n)).join('')}</div><div class="pt">${v.toLocaleString('tr')}</div></div>`;
+	// players
+	const pls = [...users.entries()].filter(([, u]) => u.city && u.pts > 0).sort((a, b) => b[1].pts - a[1].pts).slice(0, 5);
+	$('players').innerHTML = Array.from({length: 5}, (_, i) => {
+		const p = pls[i];
+		if (!p) return `<div class="pl ghost"><span class="av">?</span><div class="rk">${i + 1}</div><div class="who">sen ol</div></div>`;
+		const [n, u] = p;
+		return `<div class="pl">${av(n)}<div class="rk">${i + 1}</div><div class="who">${esc(n.slice(0, 14))}</div><div class="s">${pad(u.city)} · ${u.pts.toLocaleString('tr')}</div></div>`;
 	}).join('');
-	if (phase === 'play' && ranked[0] && ranked[0][0] !== leader) {
-		if (leader && ranked[0][1] > 30) emit('pk_lead', {city: CITY.get(ranked[0][0]).name});
-		leader = ranked[0][0];
+	if (phase === 'play' && top && top[0] !== leader) {
+		if (leader && top[1] > 30) emit('pk_lead', {city: CITY.get(top[0]).name});
+		leader = top[0];
 	}
+}
+let renderQueued = false;
+const _render = render;
+render = () => { if (!renderQueued) { renderQueued = true; requestAnimationFrame(() => { renderQueued = false; _render(); }); } };
+
+function idleMe() {
+	if (users.size) return;
+	const m = $('me'); m.className = 'idle';
+	m.innerHTML = `<span class="av">👤</span><div class="w"><b>Yorum yaz, BURADA SEN ÇIK!</b><span>fotoğrafın ve adın ekrana gelir</span></div>`;
 }
 
 // ---------- rounds ----------
 function tick() {
+	if (phase !== 'play') return;
 	const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-	if (phase === 'play') {
-		$('time').textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
-		$('clock').classList.toggle('hot', left <= 30);
-		if (left <= 30 && !finalCalled) { finalCalled = true; if (leader) emit('pk_final', {city: CITY.get(leader).name}); }
-		if (left === 0) endRound();
-	}
+	$('clock').textContent = `${Math.floor(left / 60)}:${pad(left % 60)}`;
+	$('clock').classList.toggle('hot', left <= 30);
+	if (left <= 30 && !finalCalled) { finalCalled = true; if (leader) emit('pk_final', {city: CITY.get(leader).name}); }
+	if (left === 0) endRound();
 }
 function endRound() {
 	phase = 'win';
@@ -192,8 +175,8 @@ function endRound() {
 		wins.set(code, (wins.get(code) || 0) + 1);
 		const mvps = [...users.entries()].filter(([, u]) => u.city === code && u.pts > 0).sort((a, b) => b[1].pts - a[1].pts).slice(0, 3);
 		emit('pk_win', {city: c.name, mvp: mvps[0]?.[0] || null});
-		w.innerHTML = `<h3>TUR ${round} KAZANANI</h3><div class="big"><i>TR</i><b>${pad(code)}</b></div><h1>${esc(c.name.toLocaleUpperCase('tr'))}</h1>
-			<div class="mvps">${mvps.map(([n, u]) => `<div class="mvp">${avatarHtml(n)}<span>${esc(n.slice(0, 16))}</span><b>+${u.pts}</b></div>`).join('')}</div>
+		w.innerHTML = `<h3>TUR ${round} KAZANANI</h3><div class="plate"><i>TR</i><b>${pad(code)}</b></div><h1>${esc(up(c.name))}</h1>
+			<div class="mvps">${mvps.map(([n, u]) => `<div class="mvp">${av(n)}<span>${esc(n.slice(0, 16))}</span><b>+${u.pts.toLocaleString('tr')}</b></div>`).join('')}</div>
 			<div class="next">${v.toLocaleString('tr')} puan · yeni tur başlıyor…</div>`;
 		confetti();
 	} else {
@@ -202,16 +185,14 @@ function endRound() {
 	w.classList.add('show');
 	setTimeout(() => {
 		w.classList.remove('show');
-		round++; score = new Map(); leader = null; finalCalled = false;
+		round++; score = new Map(); leader = null; finalCalled = false; lastHero = 'x';
 		for (const u of users.values()) u.pts = 0;
-		$('round').textContent = `TUR ${round}`;
 		endsAt = Date.now() + ROUND_S * 1000; phase = 'play';
 		emit('pk_round', {n: round});
 		render();
 	}, WIN_S * 1000);
 }
 
-// ---------- confetti in the four answer colours ----------
 function confetti() {
 	const cv = $('confetti'), x = cv.getContext('2d');
 	const cols = ['#e21b3c', '#1368ce', '#ffa602', '#26890c', '#ffffff'];
@@ -229,24 +210,18 @@ let frames = 0;
 setInterval(() => { window.fps = frames / 5; frames = 0; }, 5000);
 (function loop() { frames++; requestAnimationFrame(loop); })();
 setInterval(tick, 250);
-// follow call-to-action: the TAKİP tile bounces and the commentator asks, every 40 s
-setInterval(() => {
-	if (phase !== 'play') return;
-	const t = document.querySelector('.r3'); t.classList.remove('cta'); void t.offsetWidth; t.classList.add('cta');
-	emit('pk_cta');
-}, 40000);
-setInterval(render, 400);
+setInterval(() => { if (phase === 'play') emit('pk_cta'); }, 40000);
+const stage = $('stage');
 function fit() { stage.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 1920)})`; }
 addEventListener('resize', fit); fit();
-render();
+idleMe(); render();
 emit('pk_round', {n: round});
 window.gameReady = true;
 
 // ?demo=1: fake traffic for local screenshots only (never on the live stream)
 if (params.get('demo')) {
 	const names = ['ahmet_34', 'zeynep.06', 'kral35', 'elif', 'mert_16', 'bursalı', 'ece07', 'deniz'];
-	const codes = [6, 34, 35, 16, 7, 1, 61, 42];
-	names.forEach((n, i) => window.ttEvent({type: 'comment', name: n, text: String(codes[i])}));
+	const codes = [34, 6, 35, 34, 16, 16, 7, 6];
+	names.forEach((n, i) => setTimeout(() => window.ttEvent({type: 'comment', name: n, text: String(codes[i])}), i * 150));
 	setInterval(() => { const i = Math.floor(Math.random() * names.length); window.ttEvent({type: Math.random() < 0.6 ? 'like' : 'comment', name: names[i], count: 5, text: 'hadi'}); }, 300);
-	setTimeout(() => window.ttEvent({type: 'follow', name: 'zeynep.06'}), 1500);
 }
