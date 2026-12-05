@@ -281,7 +281,7 @@ const toasts = [];
 function toast(html, color = '#ffcf3f') {
 	const el = $('toast'); if (!el) return;
 	const d = document.createElement('div'); d.className = 'tst'; d.style.borderColor = color; d.innerHTML = html; el.prepend(d);
-	while (el.children.length > 3) el.lastChild.remove();
+	while (el.children.length > 2) el.lastChild.remove();
 	setTimeout(() => d.classList.add('out'), 3800); setTimeout(() => d.remove(), 4300);
 }
 function feed(html) {
@@ -307,13 +307,13 @@ function renderTower() {
 	const order = [...state.cars].sort((a, b) => b.dist - a.dist), sizes = teamSizes(performance.now()), speed = world.L / BASE_LAP_S;
 	order.forEach((c, i) => {
 		const r = $('t-' + c.team.id);
-		r.style.top = i * (TT ? 92 : 66) + 'px';
+		r.style.top = i * (TT ? 60 : 66) + 'px';
 		r.classList.toggle('lead', i === 0);
 		r.querySelector('.p').textContent = i + 1;
 		r.querySelector('.g').innerHTML = (i === 0 ? T.leader : `+${((order[0].dist - c.dist) / speed).toFixed(1)}s`) + `<br>👥${sizes[c.team.id]} · ${c.points.toLocaleString('en')}`;
 		if (TT) {  // names stay on screen, so newcomers see real people playing
-			const who = [...state.members.entries()].filter(([u, m]) => m.team === c.team && !banned(u)).sort((a, b) => b[1].points - a[1].points).slice(0, 3).map(([u]) => u);
-			const txt = who.length ? who.join(' · ') : 'boş · yorum yaz, katıl!';
+			const who = [...state.members.entries()].filter(([u, m]) => m.team === c.team && !banned(u)).sort((a, b) => b[1].points - a[1].points).slice(0, 2).map(([u]) => u);
+			const txt = who.length ? who.join(' · ') : 'boş · katıl!';
 			const el = r.querySelector('.who'); if (el.textContent !== txt) el.textContent = txt;
 		}
 	});
