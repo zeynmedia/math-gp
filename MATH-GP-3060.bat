@@ -6,7 +6,7 @@ rem ---- first run: install what is missing (Python, Chrome, ffmpeg, Python pack
 where python >nul 2>&1 || winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
 where ffmpeg >nul 2>&1 || winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements
 if not exist "C:\Program Files\Google\Chrome\Application\chrome.exe" winget install -e --id Google.Chrome --accept-source-agreements --accept-package-agreements
-python -m pip install -q --disable-pip-version-check chat-downloader websocket-client TikTokLive
+python -m pip install -q --disable-pip-version-check chat-downloader websocket-client TikTokLive && python -m pip install -q -U --disable-pip-version-check edge-tts
 
 rem ---- start with Windows: a shortcut to this file in the Startup folder ----
 set "LNK=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Math GP.lnk"

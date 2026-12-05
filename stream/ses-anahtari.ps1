@@ -3,7 +3,7 @@
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 function Save-Value($name, $value) { [IO.File]::WriteAllText((Join-Path $dir $name), $value.Trim()) }
 
-$k = Read-Host "ElevenLabs API key (elevenlabs.io > Profile > API Keys)"
+$k = Read-Host "ElevenLabs API key (istege bagli; bos gecersen ucretsiz Microsoft sesi konusur)"
 if ($k.Trim()) { Save-Value "elevenlabs.txt" $k; Write-Host "ElevenLabs tamam" -ForegroundColor Green }
 
 $srv = Read-Host "TikTok LIVE Server URL (rtmp://... ; TikTok LIVE Producer / LIVE Studio)"

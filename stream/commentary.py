@@ -4,7 +4,8 @@ The game pushes events (lights, first answer, lead change, last lap, winner...) 
 Commentator.event(). A line is picked from templates, voiced by ElevenLabs once and cached on disk, and written into
 ffmpeg's voice input in real time; between lines that input carries silence, and ffmpeg ducks the music under it.
 
-Key: env ELEVENLABS_API_KEY or stream/elevenlabs.txt (git-ignored). Options: MGP_VOICE (voice id),
+Voice: ElevenLabs when env ELEVENLABS_API_KEY or stream/elevenlabs.txt (git-ignored) is set, otherwise the free
+Microsoft Edge neural voice through edge-tts (MGP_EDGE_VOICE, default tr-TR-AhmetNeural). Options: MGP_VOICE (voice id),
 MGP_TTS_MODEL (eleven_flash_v2_5), MGP_TTS_DAILY (characters per day sent to ElevenLabs, default 12000).
 """
 import hashlib
@@ -29,6 +30,35 @@ MODEL = os.environ.get("MGP_TTS_MODEL") or "eleven_flash_v2_5"
 DAILY = int(os.environ.get("MGP_TTS_DAILY") or 12000)
 COOLDOWN = {"lead": 25, "first": 10, "nobody": 30}  # seconds between two lines of the same kind
 PRIORITY = {"finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
+
+
+EDGE_VOICE = os.environ.get("MGP_EDGE_VOICE") or "tr-TR-AhmetNeural"
+
+
+def _has_edge():
+    try:
+        import edge_tts  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _edge_pcm(text):
+    """Edge neural TTS -> mp3 -> 24 kHz mono s16le via ffmpeg."""
+    import asyncio
+    import subprocess
+    import edge_tts
+
+    async def grab():
+        mp3 = bytearray()
+        async for chunk in edge_tts.Communicate(text, EDGE_VOICE, rate="+12%", pitch="+2Hz").stream():
+            if chunk["type"] == "audio":
+                mp3 += chunk["data"]
+        return bytes(mp3)
+
+    mp3 = asyncio.run(grab())
+    return subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "mp3", "-i", "-", "-f", "s16le", "-ac", "1", "-ar", str(RATE), "-"],
+                          input=mp3, capture_output=True, check=True).stdout
 
 
 def api_key():
@@ -94,7 +124,9 @@ class Commentator:
     def __init__(self, log):
         self.log = log
         self.key = api_key()
-        self.enabled = bool(self.key)
+        # no ElevenLabs key: Microsoft Edge's free neural voice (edge-tts), no account needed
+        self.engine = "elevenlabs" if self.key else "edge" if _has_edge() else None
+        self.enabled = self.engine is not None
         self.queue = []          # (priority, queued at, text)
         self.last = {}           # kind -> when it was last voiced
         self.cv = threading.Condition()
@@ -104,9 +136,10 @@ class Commentator:
         CACHE.mkdir(exist_ok=True)
         if self.enabled:
             threading.Thread(target=self._speaker, daemon=True).start()
-            log(f"spiker açık: ElevenLabs {MODEL}, ses {VOICE}, günlük {DAILY} karakter (bugün {self.used['chars']})")
+            log(f"spiker açık: ElevenLabs {MODEL}, ses {VOICE}, günlük {DAILY} karakter (bugün {self.used['chars']})" if self.key
+                else f"spiker açık: Edge ücretsiz ses ({EDGE_VOICE})")
         else:
-            log("spiker kapalı (ElevenLabs anahtarı yok: stream/ses-anahtari.ps1)")
+            log("spiker kapalı: pip install edge-tts")
 
     # ---------- usage cap ----------
     def _load_usage(self):
@@ -150,9 +183,15 @@ class Commentator:
 
     # ---------- text -> pcm ----------
     def _tts(self, text):
-        f = CACHE / (hashlib.sha1(f"{VOICE}|{MODEL}|{text}".encode()).hexdigest()[:20] + ".pcm")
+        voice_id = f"{VOICE}|{MODEL}" if self.engine == "elevenlabs" else f"edge|{EDGE_VOICE}"
+        f = CACHE / (hashlib.sha1(f"{voice_id}|{text}".encode()).hexdigest()[:20] + ".pcm")
         if f.exists():
             return f.read_bytes()
+        if self.engine == "edge":
+            pcm = _edge_pcm(text)
+            if len(text) < 90:
+                f.write_bytes(pcm)
+            return pcm
         if self.used["chars"] + len(text) > DAILY:
             return None
         body = json.dumps({"text": text, "model_id": MODEL, "language_code": "tr",
