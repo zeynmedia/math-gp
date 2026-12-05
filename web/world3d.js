@@ -18,7 +18,7 @@ export const MAPS = [
 ];
 
 export const world = {L: 1, frames: [], current: null, ready: false};
-let renderer, trackGroup, LOW = true;
+let renderer, trackGroup, LOW = true, dayEnv = null;
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function canvasTex(w, h, draw, ru = 1, rv = 1) {
@@ -53,8 +53,8 @@ export async function initWorld(canvasId, low) {
 	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 	// reflections: glossy paint and carbon need something to reflect, or they look like plastic
 	const pmrem = new THREE.PMREMGenerator(renderer);
-	scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-	scene.environmentIntensity = 0.8;
+	dayEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+	scene.environment = dayEnv;
 	sun.castShadow = !low;
 	sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 	world.ready = true;
@@ -98,6 +98,20 @@ function wall(group, off, y0, y1, mat, uScale) {
 	const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m);
 }
 
+/** Painted dashes along the track at a lateral offset: dash metres on, gap metres off. */
+function dashes(group, off, width, dash, gap, mat) {
+	const pos = [], idx = [];
+	for (let d = 0; d < world.L - dash; d += dash + gap) {
+		for (const dd of [d, d + dash]) {
+			const {p, n} = at(dd);
+			pos.push(p.x + n.x * (off - width / 2), 0.045, p.z + n.z * (off - width / 2), p.x + n.x * (off + width / 2), 0.045, p.z + n.z * (off + width / 2));
+		}
+		const a = pos.length / 3 - 4; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+	}
+	const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+	mat.side = THREE.DoubleSide; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m);
+}
+
 /** A closed circuit from a seed: a wobbly loop with a couple of hairpins, about 1.3-1.8 km. */
 function circuit(seed) {
 	const r = rng(seed), n = 14, pts = [];
@@ -120,38 +134,62 @@ export async function loadMap(m) {
 		world.frames.push({p, t, n: new THREE.Vector3(-t.z, 0, t.x).normalize()});
 	}
 	// sky, grass and light for this track's mood
-	const skyTex = canvasTex(4, 256, (x) => { const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, m.sky); g.addColorStop(0.5, m.night ? '#1b2650' : '#bcd6ff'); g.addColorStop(1, m.night ? '#1b2650' : '#d6e7ff'); x.fillStyle = g; x.fillRect(0, 0, 4, 256); });
+	const skyTex = canvasTex(m.night ? 512 : 4, 256, (x, w, h) => {
+		const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, m.night ? '#02040b' : m.sky); gr.addColorStop(0.5, m.night ? '#0a1230' : '#bcd6ff'); gr.addColorStop(1, m.night ? '#1a2244' : '#d6e7ff');
+		x.fillStyle = gr; x.fillRect(0, 0, w, h);
+		if (m.night) for (let i = 0; i < 500; i++) { x.fillStyle = `rgba(255,255,255,${0.3 + Math.random() * 0.7})`; x.fillRect(Math.random() * w, Math.random() * h * 0.5, 1, 1); }
+	});
 	sky.material.map = skyTex; sky.material.needsUpdate = true;
 	scene.fog.color.set(m.night ? 0x0f1a3a : 0xb8d3f2);
 	ground.material.color.set(0xffffff);
 	ground.material.map = canvasTex(512, 512, (x, w, h) => {
-		x.fillStyle = m.grass; x.fillRect(0, 0, w, h);
+		x.fillStyle = m.night ? '#0f1f10' : m.grass; x.fillRect(0, 0, w, h);
 		for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'; x.fillRect(0, (i * h) / 8, w, h / 8); }
 		for (let i = 0; i < 9000; i++) { x.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
 	}, 120, 120);
 	ground.material.needsUpdate = true;
-	hemi.intensity = m.night ? 0.35 : 0.9;
-	sun.intensity = m.night ? 0.6 : 2.2;
+	// night: no sky reflections, dim blue ambient, a cool floodlight key, lamp posts along the track
+	scene.environment = m.night ? null : dayEnv;
+	if (renderer) renderer.toneMappingExposure = m.night ? 0.9 : 1.05;
+	hemi.color.set(m.night ? 0x3a4f8a : 0xcfe3ff); hemi.groundColor.set(m.night ? 0x05070d : 0x2f5a22);
+	hemi.intensity = m.night ? 0.22 : 0.9;
+	sun.color.set(m.night ? 0xcfe0ff : 0xfff2dd);
+	sun.intensity = m.night ? 1.25 : 2.2;
+	scene.fog.near = m.night ? 90 : 180; scene.fog.far = m.night ? 420 : 620;
 
 	const g = new THREE.Group();
-	const asphalt = canvasTex(256, 256, (x, w, h) => {
-		x.fillStyle = '#34363d'; x.fillRect(0, 0, w, h);
-		for (let i = 0; i < 4000; i++) { const v = 40 + Math.random() * 40; x.fillStyle = `rgba(${v},${v},${v + 6},0.5)`; x.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
-		x.fillStyle = 'rgba(255,255,255,0.55)'; for (const lx of [0.2, 0.4, 0.6, 0.8]) x.fillRect(lx * w - 2, 0, 4, h * 0.45);
+	const asphalt = canvasTex(512, 512, (x, w, h) => {
+		x.fillStyle = m.night ? '#2a2c31' : '#3a3c42'; x.fillRect(0, 0, w, h);
+		for (let i = 0; i < 26000; i++) { const v = 30 + Math.random() * 60; x.fillStyle = `rgba(${v},${v},${v + 4},0.55)`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random(), 1 + Math.random()); }
+		for (let i = 0; i < 40; i++) { x.fillStyle = 'rgba(0,0,0,0.05)'; x.beginPath(); x.ellipse(Math.random() * w, Math.random() * h, 20 + Math.random() * 60, 10 + Math.random() * 30, Math.random() * 3, 0, Math.PI * 2); x.fill(); }
 	});
-	const kerb = canvasTex(64, 64, (x, w, h) => { x.fillStyle = '#e10600'; x.fillRect(0, 0, w, h / 2); x.fillStyle = '#fff'; x.fillRect(0, h / 2, w, h / 2); });
+	const aniso = renderer ? renderer.capabilities.getMaxAnisotropy() : 1;
+	asphalt.anisotropy = aniso;
+	const kerb = canvasTex(64, 128, (x, w, h) => { x.fillStyle = '#d6140c'; x.fillRect(0, 0, w, h / 2); x.fillStyle = '#f3f3f3'; x.fillRect(0, h / 2, w, h / 2); x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, h / 2 - 3, w, 3); x.fillRect(0, h - 3, w, 3); });
+	kerb.anisotropy = aniso;
 	ribbon(g, -ROAD_W / 2 - 7, ROAD_W / 2 + 7, 0.0, new THREE.MeshStandardMaterial({color: m.id === 'snow' ? 0xc9d3dc : 0x9b8d74, roughness: 1}), 10);
-	ribbon(g, -ROAD_W / 2, ROAD_W / 2, 0.02, new THREE.MeshStandardMaterial({map: asphalt, roughness: 0.92}), 8);
+	// asphalt: u spans the road width (20 m), v every 20 m, so the grain is square instead of stretched
+	ribbon(g, -ROAD_W / 2, ROAD_W / 2, 0.02, new THREE.MeshStandardMaterial({map: asphalt, roughness: 0.9}), 20);
+	// darker rubbered-in racing line down the middle
+	ribbon(g, -3.5, 3.5, 0.025, new THREE.MeshStandardMaterial({color: 0x000000, transparent: true, opacity: 0.16, roughness: 0.7, depthWrite: false}), 20);
+	// lane lines as real geometry: crisp at any distance, dashed between the five lanes
+	const paintMat = new THREE.MeshStandardMaterial({color: 0xf4f4f4, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2});
+	for (const off of [-4.8, -1.6, 1.6, 4.8]) dashes(g, off, 0.16, 3, 9, paintMat);
 	for (const s of [-1, 1]) {
 		ribbon(g, s * ROAD_W / 2, s * (ROAD_W / 2 + 1.6), 0.04, new THREE.MeshStandardMaterial({map: kerb, roughness: 0.7}), 3);
-		ribbon(g, s * (ROAD_W / 2 - 0.25), s * (ROAD_W / 2 - 0.05), 0.05, new THREE.MeshBasicMaterial({color: 0xffffff}), 4);
+		ribbon(g, s * (ROAD_W / 2 - 0.35), s * (ROAD_W / 2 - 0.1), 0.05, paintMat, 4);
 	}
+	const adBand = canvasTex(1024, 64, (x, w, h) => {
+		[['#e10600', 'MATH GP'], ['#111318', 'ZEYN MEDYA'], ['#1e6bff', 'YORUM YAZ'], ['#ffc800', 'HIZ = PUAN']].forEach(([c, t], i) => { x.fillStyle = c; x.fillRect((i * w) / 4, 0, w / 4, h); x.fillStyle = c === '#ffc800' ? '#111' : '#fff'; x.font = 'italic 900 40px sans-serif'; x.textAlign = 'center'; x.fillText(t, ((i + 0.5) * w) / 4, 47); });
+	});
+	adBand.anisotropy = aniso;
 	// barriers along the run-off edge: red/white tecpro blocks under a steel catch fence
 	const tecpro = canvasTex(64, 32, (x, w, h) => { x.fillStyle = '#d8231f'; x.fillRect(0, 0, w / 2, h); x.fillStyle = '#f2f2f2'; x.fillRect(w / 2, 0, w / 2, h); x.fillStyle = 'rgba(0,0,0,0.25)'; x.fillRect(0, h - 4, w, 4); });
 	const fence = canvasTex(64, 64, (x, w, h) => { x.strokeStyle = 'rgba(200,205,215,0.6)'; x.lineWidth = 2; for (let i = -w; i < w * 2; i += 10) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + h, h); x.stroke(); x.beginPath(); x.moveTo(i + h, 0); x.lineTo(i, h); x.stroke(); } });
 	for (const sd of [-1, 1]) {
 		wall(g, sd * (ROAD_W / 2 + 8.2), 0, 1.0, new THREE.MeshStandardMaterial({map: tecpro, roughness: 0.6}), 2);
-		wall(g, sd * (ROAD_W / 2 + 8.6), 1.0, 4.2, new THREE.MeshStandardMaterial({map: fence, transparent: true, alphaTest: 0.2, roughness: 0.5, metalness: 0.6}), 3);
+		wall(g, sd * (ROAD_W / 2 + 8.2), 1.0, 1.9, new THREE.MeshBasicMaterial({map: adBand, color: m.night ? 0xbbbbbb : 0xffffff}), 24);
+		wall(g, sd * (ROAD_W / 2 + 8.6), 1.9, 4.6, new THREE.MeshStandardMaterial({map: fence, transparent: true, alphaTest: 0.2, roughness: 0.5, metalness: 0.6}), 3);
 	}
 	const {p, t} = at(0);
 	const chk = canvasTex(128, 32, (x) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { x.fillStyle = (i + j) % 2 ? '#111' : '#fff'; x.fillRect(i * 8, j * 8, 8, 8); } });
@@ -180,15 +218,20 @@ export async function loadMap(m) {
 		st.position.copy(f.p).addScaledVector(f.n, side * (ROAD_W / 2 + 22)); st.lookAt(f.p.x, 0, f.p.z);
 		g.add(st);
 	}
-	// ad boards and trees (instanced: cheap to draw)
-	const ad = canvasTex(512, 64, (x, w, h) => {
-		[['#e10600', 'MATH GP'], ['#111', 'ZEYN MEDYA'], ['#1e6bff', 'YORUM YAZ'], ['#ffc800', 'HIZ = PUAN']].forEach(([c, s], i) => { x.fillStyle = c; x.fillRect((i * w) / 4, 0, w / 4, h); x.fillStyle = c === '#ffc800' ? '#111' : '#fff'; x.font = 'italic 900 26px sans-serif'; x.textAlign = 'center'; x.fillText(s, ((i + 0.5) * w) / 4, 42); });
-	}, 6, 1);
-	const black = new THREE.MeshStandardMaterial({color: 0x222222}), adMat = new THREE.MeshBasicMaterial({map: ad});
-	for (let d = 0; d < world.L; d += LOW ? 40 : 20) {
-		const f = at(d), s = (Math.floor(d / 20) % 2) * 2 - 1;
-		const b = new THREE.Mesh(new THREE.BoxGeometry(12, 1.2, 0.3), [black, black, black, black, adMat, adMat]);
-		b.position.copy(f.p).addScaledVector(f.n, s * (ROAD_W / 2 + 7.6)).setY(0.6); b.lookAt(b.position.clone().addScaledVector(f.n, -s)); g.add(b);
+	// trees (instanced: cheap to draw); ad boards are printed on the barrier band
+	if (m.night) {
+		const pole = new THREE.MeshStandardMaterial({color: 0x30343c, metalness: 0.6, roughness: 0.4});
+		const lamp = new THREE.MeshBasicMaterial({color: 0xfff6e0});
+		const glowTex = canvasTex(64, 64, (x, w) => { const gr = x.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(255,245,220,1)'); gr.addColorStop(0.3, 'rgba(255,230,180,0.35)'); gr.addColorStop(1, 'rgba(255,230,180,0)'); x.fillStyle = gr; x.fillRect(0, 0, w, w); });
+		const glow = new THREE.SpriteMaterial({map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true});
+		const pool = new THREE.MeshBasicMaterial({map: glowTex, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false});
+		for (let d = 0, k = 0; d < world.L; d += 45, k++) {
+			const f = at(d), sd = k % 2 ? 1 : -1, base = f.p.clone().addScaledVector(f.n, sd * (ROAD_W / 2 + 10));
+			const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 14, 8), pole); post.position.copy(base).setY(7); g.add(post);
+			const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.6), lamp); head.position.copy(base).setY(14.2); head.lookAt(f.p.x, 14.2, f.p.z); g.add(head);
+			const sp = new THREE.Sprite(glow); sp.scale.set(9, 9, 1); sp.position.copy(head.position); g.add(sp);
+			const spot = new THREE.Mesh(new THREE.CircleGeometry(14, 24), pool); spot.rotation.x = -Math.PI / 2; spot.position.copy(f.p).addScaledVector(f.n, sd * 4).setY(0.06); g.add(spot);
+		}
 	}
 	const r = rng(m.seed + 1), treeN = LOW ? 120 : 260;
 	const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.4, 0.6, 3, 6), new THREE.MeshStandardMaterial({color: 0x5b3a1e}), treeN);
