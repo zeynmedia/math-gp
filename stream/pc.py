@@ -37,6 +37,7 @@ BOARD = ROOT / "data" / "leaderboard.json"
 KEYFILE = Path(__file__).with_name("key.txt")
 TIKTOK_FILE = Path(__file__).with_name("tiktok.txt")
 TIKTOK_USER_FILE = Path(__file__).with_name("tiktok_user.txt")
+RADIO_FILE = Path(__file__).with_name("radio.txt")
 PORT, DEBUG_PORT, VOICE_PORT, SPEAKER_PORT = 8765, 9333, 8766, 8767
 # MGP_SPEAKERS=1: the stream's own sound (music + commentary) also plays on this PC's speakers, so an app that captures
 # the screen and system audio (TikTok LIVE Studio) carries it. Uses ffplay, which ships with ffmpeg.
@@ -229,6 +230,11 @@ def start_ffmpeg(key, enc, voice=False):
     random.shuffle(tracks)
     lst = ROOT / "music.txt"
     lst.write_text("".join(f"file '{t.as_posix()}'\n" for _ in range(200) for t in tracks), encoding="utf-8")
+    # MGP_MUSIC_URL (or stream/radio.txt): an internet radio stream instead of the CC0 tracks. Copyrighted hits on a
+    # live stream get it muted or taken down (YouTube Content ID, TikTok), so pick a station that allows it.
+    radio = os.environ.get("MGP_MUSIC_URL") or (RADIO_FILE.read_text(encoding="utf-8").strip() if RADIO_FILE.exists() else "")
+    music_in = (["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", radio] if radio
+                else ["-f", "concat", "-safe", "0", "-i", str(lst)])
     if GPU:  # grab the portrait display on the GPU; frames stay in video memory until NVENC
         video_in = ["-f", "lavfi", "-i", f"ddagrab=output_idx={DISPLAY_IDX}:framerate={FPS}:draw_mouse=0"]
         vf = ["-vf", f"scale_d3d11={OUT_W}:{OUT_H}"] if os.environ.get("MGP_SCALE") else []
@@ -241,7 +247,7 @@ def start_ffmpeg(key, enc, voice=False):
                "[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.6,asplit[v1][v2];"
                "[m][v1]sidechaincompress=threshold=0.015:ratio=10:attack=15:release=450[md];"
                "[md][v2]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]") if voice else "[0:a]volume=0.35[a]"
-        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-f", "concat", "-safe", "0", "-i", str(lst), *voice_in,
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *([] if radio else ["-re"]), *music_in, *voice_in,
                "-filter_complex", mix, "-map", "[a]", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
                "-f", "mpegts", f"udp://127.0.0.1:{SPEAKER_PORT}?pkt_size=1316"]
         return subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
@@ -262,7 +268,7 @@ def start_ffmpeg(key, enc, voice=False):
     # one encode for every destination; if one drops (TikTok, speakers), the others keep going
     out = (["-t", "25"] if os.environ.get("MGP_DRY") else []) + ["-flags", "+global_header", "-f", "tee", "|".join(targets)]
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *video_in,
-           "-f", "concat", "-safe", "0", "-i", str(lst), *audio_in, *audio,
+           *music_in, *audio_in, *audio,
            *vf, *enc, "-g", str(FPS * 2),
            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", *out]
     return subprocess.Popen(cmd, stdin=None if GPU else subprocess.PIPE)
