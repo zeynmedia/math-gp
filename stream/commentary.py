@@ -28,8 +28,8 @@ CHUNK = RATE * 2 // 50           # 20 ms of 16-bit mono
 VOICE = os.environ.get("MGP_VOICE") or "JBFqnCBsd6RMkjVDRZzb"
 MODEL = os.environ.get("MGP_TTS_MODEL") or "eleven_flash_v2_5"
 DAILY = int(os.environ.get("MGP_TTS_DAILY") or 12000)
-COOLDOWN = {"lead": 25, "first": 10, "nobody": 30}  # seconds between two lines of the same kind
-PRIORITY = {"finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
+COOLDOWN = {"pk_cta": 35, "lead": 25, "first": 10, "nobody": 30, "pk_lead": 20, "pk_join": 6, "pk_follow": 4}  # seconds between two lines of the same kind
+PRIORITY = {"pk_cta": 2, "pk_gift": 5, "pk_win": 5, "pk_final": 4, "pk_follow": 3, "pk_lead": 3, "pk_round": 2, "pk_join": 1, "finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
 
 
 EDGE_VOICE = os.environ.get("MGP_EDGE_VOICE") or "tr-TR-AhmetNeural"
@@ -80,6 +80,27 @@ def team(t):
 
 def line_for(e):
     k = e["kind"]
+    if k == "pk_round":
+        return random.choice(["Yeni tur başladı! Yoruma plakanı yaz, şehrini zirveye taşı!", "Plaka savaşı başlıyor! Hangi şehir kazanacak? Plakanı yaz!",
+                              "Yeni tur! Beğen, takip et, şehrin kazansın!"])
+    if k == "pk_join":
+        return random.choice([f"{spoken_name(e['user'])} {e['city']} için geldi!", f"{e['city']} takviye aldı: {spoken_name(e['user'])}!"])
+    if k == "pk_cta":
+        return random.choice(["Takip et, şehrine anında elli puan gelsin!", "Henüz takip etmediysen şimdi tam zamanı! Takip eden şehrine elli puan getiriyor!",
+                              "Bir gül, şehrine yüz puan! Hediyeler oyunu çeviriyor!", "Yoruma plakanı yaz, ne kadar çok yazarsan o kadar puan!"])
+    if k == "pk_gift":
+        who = spoken_name(e["user"])
+        return (f"{who} {e['gift']} attı! {e['city']} tam {e['pts']} puan kazandı!" if e.get("city") else f"{who}, hediye için teşekkürler! Plakanı yaz, puanlar şehrine gitsin!")
+    if k == "pk_follow":
+        who = spoken_name(e["user"])
+        return (f"{who} takip etti! {e['city']} elli puan kaptı!" if e.get("city") else f"{who} takip etti, teşekkürler! Şimdi plakanı yaz!")
+    if k == "pk_lead":
+        return random.choice([f"Liderlik el değiştirdi! Zirvede artık {e['city']}!", f"{e['city']} öne geçti! Diğer şehirler nerede?"])
+    if k == "pk_final":
+        return f"Son otuz saniye! {e['city']} önde, beğenilere yüklenin!"
+    if k == "pk_win":
+        mvp = f" Turun yıldızı {spoken_name(e['mvp'])}!" if e.get("mvp") else ""
+        return f"Turu {e['city']} kazandı!{mvp}"
     if k == "lights":
         return random.choice([
             f"Araçlar gridde! {e.get('place', '')}. Yorum yaz, takımına katıl!",

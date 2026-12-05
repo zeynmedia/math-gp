@@ -44,6 +44,7 @@ PORT, DEBUG_PORT, VOICE_PORT, SPEAKER_PORT = 8765, 9333, 8766, 8767
 # MGP_MODE=window: the game in a normal Chrome window on this PC for TikTok LIVE Studio to capture; no YouTube output,
 # ffmpeg only mixes music + commentary for the speakers.
 WINDOW = os.environ.get("MGP_MODE") == "window"
+GAME = os.environ.get("MGP_GAME") or "mathgp"
 SPEAKERS = os.environ.get("MGP_SPEAKERS") == "1" or WINDOW
 FPS = int(os.environ.get("MGP_FPS") or 30)
 OUT_H = 1920 if os.environ.get("MGP_OUT") == "1080" else 1280
@@ -209,13 +210,14 @@ def chat_reader(out: queue.Queue):
 
 
 def tiktok_reader(out: queue.Queue):
-    """TikTok LIVE comments through the unofficial TikTokLive library; they play exactly like YouTube chat."""
+    """TikTok LIVE through the unofficial TikTokLive library: comments, likes, follows, shares and gifts, each with the
+    viewer's name and profile photo. They reach the page as window.ttEvent(...) (Plaka Savaşı) or chat (Math GP)."""
     user = os.environ.get("MGP_TIKTOK") or (TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "")
     if not user:
         return
     try:
         from TikTokLive import TikTokLiveClient
-        from TikTokLive.events import CommentEvent
+        from TikTokLive.events import CommentEvent, FollowEvent, GiftEvent, LikeEvent, ShareEvent
     except ImportError:
         log("TikTok yorumları kapalı: pip install TikTokLive")
         return
@@ -226,10 +228,39 @@ def tiktok_reader(out: queue.Queue):
             asyncio.set_event_loop(asyncio.new_event_loop())
             client = TikTokLiveClient(unique_id=user if user.startswith("@") else "@" + user)
 
+            def who(u):
+                name = getattr(u, "nickname", None) or getattr(u, "display_id", None) or "tiktok"
+                try:
+                    avatar = (u.avatar_thumb.url_list or [""])[0]
+                except Exception:
+                    avatar = ""
+                return {"name": name, "id": getattr(u, "display_id", "") or "", "avatar": avatar}
+
+            def put(kind, ev, **extra):
+                out.put(("__tt__", {"type": kind, **who(ev.user), **extra}, None))
+
             @client.on(CommentEvent)
             async def on_comment(ev):
-                name = getattr(ev.user, "nickname", None) or getattr(ev.user, "unique_id", None) or "tiktok"
-                out.put((f"{name} ·tt", ev.comment or "", None))
+                put("comment", ev, text=getattr(ev, "comment", None) or getattr(ev, "content", "") or "")
+
+            @client.on(LikeEvent)
+            async def on_like(ev):
+                put("like", ev, count=int(getattr(ev, "count", 1) or 1))
+
+            @client.on(FollowEvent)
+            async def on_follow(ev):
+                put("follow", ev)
+
+            @client.on(ShareEvent)
+            async def on_share(ev):
+                put("share", ev)
+
+            @client.on(GiftEvent)
+            async def on_gift(ev):
+                gift = getattr(ev, "gift", None)
+                if gift is not None and getattr(gift, "combo", False) and not getattr(ev, "repeat_end", True):
+                    return  # streaked gifts count once, when the streak ends
+                put("gift", ev, gift=getattr(gift, "name", ""), diamonds=int(getattr(gift, "diamond_count", 1) or 1) * int(getattr(ev, "repeat_count", 1) or 1))
 
             log("TikTok yorumlarına bağlanılıyor:", user)
             client.run(fetch_live_check=False)  # its live check reports live rooms as offline
@@ -337,7 +368,8 @@ def main():
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
     query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4&bots=0&layout=tiktok" if WINDOW else "quality=high&latency=4" if GPU else "latency=4")
-    page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/index.html?music=0&{query}"})
+    game = "plaka.html?x=1" if GAME == "plaka" else f"index.html?music=0&{query}"  # MGP_GAME=plaka: Plaka Savaşı
+    page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/{game}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):
             break
@@ -394,7 +426,11 @@ def main():
                     next_frame = now
             while not msgs.empty():
                 u, t, ts = msgs.get()
-                page.eval(f"window.chatMessage({json.dumps(u)}, {json.dumps(t)}, false, {json.dumps(ts)})")
+                if u == "__tt__":  # rich TikTok event; a game without ttEvent still gets the comments as chat
+                    e = json.dumps(t, ensure_ascii=False)
+                    page.eval(f"(window.ttEvent ? window.ttEvent({e}) : ({e}.type === 'comment' && window.chatMessage({e}.name + ' ·tt', {e}.text, false, null)))")
+                else:
+                    page.eval(f"window.chatMessage({json.dumps(u)}, {json.dumps(t)}, false, {json.dumps(ts)})")
                 fed += 1
             if now >= next_events:
                 next_events = now + 0.25

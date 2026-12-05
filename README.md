@@ -10,3 +10,8 @@ as fast as they can, and their points drive the cars around a real city. Chat vo
 - `data/leaderboard.json` all-time board and bans, saved by the stream
 
 Map data © OpenStreetMap contributors (ODbL), tiles by OpenFreeMap. Music: Kenney, CC0.
+
+## Plaka Savaşı
+
+`PLAKA-SAVASI.bat`: TikTok LIVE Studio için 81 ilin yarıştığı canlı oyun. İzleyici yoruma plakasını yazar; yorum, beğeni, takip, paylaşım ve hediyeler şehrine puan getirir.
+Harita verisi: [geoBoundaries](https://www.geoboundaries.org/) TUR ADM1, CC BY 4.0.
