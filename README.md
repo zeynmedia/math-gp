@@ -23,4 +23,4 @@ Fizik: [Matter.js](https://brm.io/matter-js/) 0.20 (MIT). Pist kuralları [brepr
 
 ## YUTARIM
 
-`YUTARIM.bat`: TikTok LIVE için hücre yutma arenası. Yorum yazan her izleyici profil fotoğraflı bir hücreyle arenaya girer; hücreler küçükleri yutar, büyüklerden kaçar. Yoruma sol/sağ/yukarı/aşağı yazan hücresini yönlendirir; beğeni besler, takip altın yapar, hediye hücreyi bölüp saldırtır. 8 dakikada bir en büyük hücre arena kralı olur.
+`YUTARIM.bat`: TikTok LIVE için hızlı hücre yutma arenası. Yorum yazan her izleyici profil fotoğraflı bir hücreyle girer. Hücreler kendi kendine avlanır ve kaçar; izleyici yoruma `sol/sağ/yukarı/aşağı` yazarak yönlendirir, `böl` yazarak en yakın ava bölünüp saldırır, `at` yazarak kütle fırlatır. Yeşil dikenler büyük hücreleri 16 parçaya kadar patlatır; 7 kez beslenen diken yeni diken fırlatır. Kamera yeni girenleri, avlananları ve sırayla herkesi yakından gösterir. 10 dakikalık oyunlar var; kazanan bir sonraki oyunda skor tablosunun tepesinde kalır.

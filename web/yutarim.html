@@ -18,16 +18,25 @@
 	#top b { display: block; font: 900 54px/1 'Montserrat'; white-space: nowrap; text-shadow: 0 4px 0 rgba(0,0,0,.5); }
 	#top span { display: block; margin-top: 8px; font: 800 28px 'Montserrat'; color: var(--gold); white-space: nowrap; }
 
-	/* top 5 by mass */
-	#board { position: absolute; top: 340px; left: 30px; right: 30px; height: 140px; display: flex; justify-content: center; gap: 22px; }
-	.b { width: 170px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-	.b .av { width: 68px; height: 68px; border: 4px solid #fff; font-size: 34px; }
-	.b:first-child .av { border-color: var(--gold); width: 76px; height: 76px; }
-	.b .n { font: 800 20px 'Montserrat'; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.b .m { font: 900 20px 'Montserrat'; color: var(--gold); }
+	/* scoreboard, classic list on the right */
+	#board { position: absolute; top: 350px; right: 24px; width: 380px; padding: 14px 16px; background: rgba(0,0,0,.45); border-radius: 18px; z-index: 4; }
+	#board h5 { font: 900 26px 'Montserrat'; text-align: center; margin-bottom: 6px; letter-spacing: 2px; }
+	#board .last { font: 800 20px 'Montserrat'; color: var(--gold); text-align: center; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.b { display: flex; align-items: center; gap: 10px; height: 44px; font: 800 24px 'Montserrat'; }
+	.b .i { width: 30px; text-align: right; opacity: .8; }
+	.b .av { width: 36px; height: 36px; border: 2px solid #fff; font-size: 16px; }
+	.b .n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.b .m { color: var(--gold); font-variant-numeric: tabular-nums; }
+	.b.top .n { color: var(--gold); }
+	/* who the camera is on */
+	#cam { position: absolute; top: 350px; left: 24px; display: flex; align-items: center; gap: 14px; padding: 8px 22px 8px 8px; background: rgba(0,0,0,.55); border-radius: 60px; z-index: 4; max-width: 620px; }
+	#cam .av { width: 92px; height: 92px; border: 5px solid var(--gold); font-size: 40px; }
+	#cam small { display: block; font: 800 20px 'Montserrat'; color: var(--gold); letter-spacing: 2px; }
+	#cam b { display: block; font: 900 36px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 440px; }
+	#timer { position: absolute; top: 470px; left: 24px; padding: 6px 18px; background: rgba(0,0,0,.55); border-radius: 30px; font: 900 30px 'Montserrat'; z-index: 4; font-variant-numeric: tabular-nums; }
 
 	/* "X ate Y" */
-	#feed { position: absolute; top: 500px; left: 30px; right: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
+	#feed { position: absolute; top: 880px; left: 30px; right: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
 	.f { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 8px; background: rgba(255,255,255,.95); color: var(--ink); border-radius: 50px; font: 900 32px 'Montserrat'; animation: bump .35s cubic-bezier(.2,1.6,.4,1); transition: opacity .4s; white-space: nowrap; }
 	.f .av { width: 66px; height: 66px; font-size: 28px; }
 	.f.eat { background: #e5484d; color: #fff; }
@@ -54,8 +63,10 @@
 <body>
 <div id="stage">
 	<canvas id="cv" width="1080" height="1920"></canvas>
-	<div id="top"><b>YORUM YAZ → SEN DE GİR</b><span id="status">küçükleri YUT, büyüklerden KAÇ · yön yaz: sol sağ yukarı aşağı</span></div>
+	<div id="top"><b>YORUM YAZ → SEN DE GİR</b><span id="status">yaz: sol · sağ · yukarı · aşağı · böl · at</span></div>
 	<div id="board"></div>
+	<div id="cam"></div>
+	<div id="timer"></div>
 	<div id="feed"></div>
 	<div id="spot"></div>
 	<div id="win"></div>

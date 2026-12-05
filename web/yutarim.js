@@ -1,19 +1,22 @@
-// YUTARIM: a cell-eating arena for TikTok LIVE. Every viewer who comments gets a cell with their profile photo.
-// Cells steer themselves (hunt smaller cells, flee bigger ones, graze pellets); viewers can steer theirs by commenting
-// sol / sağ / yukarı / aşağı. Likes feed your cell, a follow gives mass and a gold rim, a gift splits your cell and
-// launches half of it at the nearest prey. Spiky mines burst big cells into pieces; pieces merge back after a while.
+// YUTARIM: a fast cell-eating arena for TikTok LIVE. Every viewer who comments gets a cell with their profile photo.
+// Cells steer themselves (hunt smaller cells, flee bigger ones, graze); viewers take over by commenting:
+//   sol / sağ / yukarı / aşağı  steer for a few seconds     böl  split toward the nearest prey     at  eject mass
+// Likes feed your cell, a follow gives mass and a gold rim, a gift gives a lot of mass and a split attack.
+// Green spiky cells pop anything big into many pieces; feed one with ejected mass and it fires a new one.
+// Pieces merge back quickly. Timed games; the winner stays pinned on the scoreboard during the next game.
+// The camera follows one player up close (joiners first, then whoever just ate, then the leader).
 // Events come from stream/pc.py through window.ttEvent; window.chatMessage keeps YouTube chat working.
 const params = new URLSearchParams(location.search);
-const WORLD = 1600, SX = 1080 / WORLD, OY = 490;            // arena is a 1080px square starting at y=490
-const ROUND_S = Number(params.get('round') || 480), RESULT_S = 10;
-const START_MASS = 60, MAX_MASS = 5000, PELLETS = 360, MINES = 9, MINE_R = 46, MAX_PIECES = 8, BOTS_MIN = 8;
+const WORLD = 3200, VW = 1080, VH = 1920, CX = 540, CY = 1080;
+const ROUND_S = Number(params.get('round') || 600), RESULT_S = 10;
+const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1100, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 16, BOTS_MIN = 10;
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const radius = (m) => Math.sqrt(m) * 7;
-const speedOf = (m) => clamp(560 * Math.pow(m, -0.36), 38, 260);   // world units per second: big = slow
+const radius = (m) => Math.sqrt(m) * 10;
+const speedOf = (m) => clamp(900 * Math.pow(m, -0.34), 70, 520);   // world units/s: small cells dart, big ones crawl
 
 const events = [];
 function emit(kind, data = {}) { events.push({kind, at: Date.now(), ...data}); if (events.length > 60) events.shift(); }
@@ -21,150 +24,156 @@ window.drainEvents = () => events.splice(0);
 
 // ---------------------------------------------------------------- state
 const COLORS = ['#e5484d', '#3e8cff', '#2fbf71', '#ff9f1a', '#a463f2', '#12b3c9', '#f25ca8', '#8bc34a', '#ffd23f', '#ff6b35'];
-const BOT_NAMES = ['Kırmızı', 'Mavi', 'Yeşil', 'Turuncu', 'Mor', 'Turkuaz', 'Pembe', 'Fıstık', 'Sarı', 'Mercan'];
-const players = new Map();   // name -> {name, bot, color, avatar, img, gold, cells: [], target, steerUntil, best, alive}
-let pellets = [], mines = [];
-let round = 1, roundEnds = Date.now() + ROUND_S * 1000, phase = 'play', king = null;
+const BOT_NAMES = ['Kırmızı', 'Mavi', 'Yeşil', 'Turuncu', 'Mor', 'Turkuaz', 'Pembe', 'Fıstık', 'Sarı', 'Mercan', 'Lacivert', 'Bordo'];
+const players = new Map();
+let pellets = [], viruses = [], blobs = [];   // blobs: ejected mass
+let round = 1, roundEnds = Date.now() + ROUND_S * 1000, phase = 'play', lastWinner = null, leaderName = null;
 
 function colorOf(name) { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
-function newPellet() { return {x: rand(10, WORLD - 10), y: rand(10, WORLD - 10), c: COLORS[Math.floor(Math.random() * COLORS.length)]}; }
+const newPellet = () => ({x: rand(10, WORLD - 10), y: rand(10, WORLD - 10), c: COLORS[Math.floor(Math.random() * COLORS.length)], r: rand(7, 11)});
 function freeSpot(r) {
-	for (let k = 0; k < 30; k++) {
-		const x = rand(r + 20, WORLD - r - 20), y = rand(r + 20, WORLD - r - 20);
+	for (let k = 0; k < 40; k++) {
+		const x = rand(r + 40, WORLD - r - 40), y = rand(r + 40, WORLD - r - 40);
 		let ok = true;
-		for (const p of players.values()) for (const c of p.cells) if (Math.hypot(c.x - x, c.y - y) < c.r + r + 80) ok = false;
-		for (const m of mines) if (Math.hypot(m.x - x, m.y - y) < MINE_R + r + 30) ok = false;
+		for (const p of players.values()) for (const c of p.cells) if (Math.hypot(c.x - x, c.y - y) < c.r + r + 250) ok = false;
+		for (const v of viruses) if (Math.hypot(v.x - x, v.y - y) < v.r + r + 40) ok = false;
 		if (ok) return {x, y};
 	}
-	return {x: rand(100, WORLD - 100), y: rand(100, WORLD - 100)};
+	return {x: rand(200, WORLD - 200), y: rand(200, WORLD - 200)};
 }
-function cell(p, x, y, mass) { return {p, x, y, mass, r: radius(mass), vx: 0, vy: 0, mergeAt: 0}; }
-function spawn(p, mass = START_MASS) {
-	const s = freeSpot(radius(mass));
-	p.cells = [cell(p, s.x, s.y, mass)]; p.alive = true; p.target = {x: s.x, y: s.y};
-}
+const cell = (p, x, y, mass) => ({p, x, y, mass, r: radius(mass), vx: 0, vy: 0, mergeAt: 0});
+function spawn(p, mass = START_MASS) { const s = freeSpot(radius(mass)); p.cells = [cell(p, s.x, s.y, mass)]; p.alive = true; p.target = {x: s.x, y: s.y}; p.bornAt = Date.now(); }
 function player(name, bot = false) {
 	let p = players.get(name);
-	if (!p) { p = {name, bot, color: colorOf(name), avatar: '', img: null, gold: false, cells: [], target: {x: 800, y: 800}, steerUntil: 0, alive: false, best: 0, nextThink: 0, wander: rand(0, TAU)}; players.set(name, p); }
+	if (!p) { p = {name, bot, color: colorOf(name), avatar: '', img: null, gold: false, cells: [], target: {x: 1600, y: 1600}, steerUntil: 0, alive: false, nextThink: 0, wander: rand(0, TAU), bornAt: 0, ateAt: 0}; players.set(name, p); }
 	return p;
 }
 function setAvatar(p, url) { if (url && url !== p.avatar) { p.avatar = url; p.img = new Image(); p.img.referrerPolicy = 'no-referrer'; p.img.src = url; } }
 const massOf = (p) => p.cells.reduce((s, c) => s + c.mass, 0);
+const biggest = (p) => p.cells.reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
+const centre = (p) => { let x = 0, y = 0, m = 0; for (const c of p.cells) { x += c.x * c.mass; y += c.y * c.mass; m += c.mass; } return m ? {x: x / m, y: y / m} : null; };
 function balanceBots() {
 	const humans = [...players.values()].filter((p) => !p.bot && p.alive).length;
-	const bots = [...players.values()].filter((p) => p.bot);
 	const want = Math.max(0, BOTS_MIN - humans);
-	for (let i = 0; bots.filter((b) => b.alive).length < want && i < BOT_NAMES.length; i++) {
-		const b = player('🤖 ' + BOT_NAMES[i], true);
-		if (!b.alive) spawn(b, rand(40, 120));
-	}
-	// a real player arriving retires the smallest bot
-	let alive = bots.filter((b) => b.alive);
+	const bots = () => [...players.values()].filter((p) => p.bot && p.alive);
+	for (let i = 0; bots().length < want && i < BOT_NAMES.length; i++) { const b = player('🤖 ' + BOT_NAMES[i], true); if (!b.alive) spawn(b, rand(40, 200)); }
+	let alive = bots();
 	while (alive.length > want) { alive.sort((a, b) => massOf(a) - massOf(b)); const b = alive.shift(); b.alive = false; b.cells = []; }
 }
 function setupArena() {
 	pellets = Array.from({length: PELLETS}, newPellet);
-	mines = [];
-	for (let i = 0; i < MINES; i++) { const s = freeSpot(MINE_R); mines.push({x: s.x, y: s.y, rot: rand(0, TAU)}); }
+	viruses = []; blobs = [];
+	for (let i = 0; i < VIRUSES; i++) { const s = freeSpot(radius(VIRUS_MASS)); viruses.push({x: s.x, y: s.y, mass: VIRUS_MASS, r: radius(VIRUS_MASS), fed: 0, rot: rand(0, TAU), vx: 0, vy: 0}); }
 }
 
 // ---------------------------------------------------------------- viewers
-const DIRS = [[['sol', 'left', '⬅', '◀'], -1, 0], [['sağ', 'sag', 'right', '➡', '▶'], 1, 0], [['yukarı', 'yukari', 'up', '⬆', '🔼'], 0, -1], [['aşağı', 'asagi', 'aşagı', 'down', '⬇', '🔽'], 0, 1]];
+const DIRS = [[['sol', 'left', '⬅', '◀', 'a'], -1, 0], [['sağ', 'sag', 'right', '➡', '▶', 'd'], 1, 0], [['yukarı', 'yukari', 'up', '⬆', '🔼'], 0, -1], [['aşağı', 'asagi', 'aşagı', 'down', '⬇', '🔽'], 0, 1]];
 const words = (t) => String(t).toLocaleLowerCase('tr').split(/[\s,.!?]+/);
 window.ttEvent = (e) => {
 	if (phase !== 'play') return;
 	const name = String(e.name || e.id || 'izleyici');
 	const p = player(name); setAvatar(p, e.avatar);
 	if (!p.alive) {
-		if (e.type === 'comment' || e.type === 'share' || e.type === 'follow' || e.type === 'gift' || e.type === 'like') {
-			spawn(p, p.gold ? START_MASS + 60 : START_MASS);
-			feed(name, p.best ? 'geri döndü! 🔁' : 'arenaya girdi! 🟢');
-			emit('ag_join', {user: name});
-			balanceBots();
-		}
+		spawn(p, p.gold ? START_MASS + 80 : START_MASS);
+		feed(name, p.ever ? 'geri döndü! 🔁' : 'arenaya girdi! 🟢'); p.ever = true;
+		emit('ag_join', {user: name});
+		balanceBots();
 	}
 	if (e.type === 'comment') {
-		const t = String(e.text || '');
-		const ws = words(t);
-		for (const [keys, dx, dy] of DIRS) if (keys.some((k) => ws.includes(k) || (k.length === 1 && t.includes(k)))) {
-			const c = biggest(p); if (!c) break;
-			p.target = {x: clamp(c.x + dx * 600, 0, WORLD), y: clamp(c.y + dy * 600, 0, WORLD)}; p.steerUntil = Date.now() + 3500;
+		const t = String(e.text || ''), ws = words(t);
+		const c = centre(p);
+		for (const [keys, dx, dy] of DIRS) if (c && keys.some((k) => ws.includes(k) || (k.length === 1 && /\p{Extended_Pictographic}/u.test(k) && t.includes(k)))) {
+			p.target = {x: clamp(c.x + dx * 900, 0, WORLD), y: clamp(c.y + dy * 900, 0, WORLD)}; p.steerUntil = Date.now() + 4000;
 		}
-		grow(p, 2);
-	} else if (e.type === 'like') grow(p, Math.min(12, 1 + (e.count || 1)));
+		if (ws.some((w) => ['böl', 'bol', 'split', 'space'].includes(w))) splitAttack(p);
+		if (ws.some((w) => ['at', 'w', 'yem', 'eject'].includes(w))) eject(p, 4);
+		grow(p, 3);
+	} else if (e.type === 'like') grow(p, Math.min(20, 2 + (e.count || 1) * 2));
 	else if (e.type === 'follow') {
-		p.gold = true; grow(p, 120);
-		spotlight(name, 'TAKİP ETTİ!', '+120 kütle · ALTIN hücre 🥇');
+		p.gold = true; grow(p, 300);
+		spotlight(name, 'TAKİP ETTİ!', '+300 · ALTIN hücre 🥇');
 		emit('ag_follow', {user: name});
 	} else if (e.type === 'gift') {
-		const coins = Math.max(1, e.diamonds || 1);
-		grow(p, Math.min(1500, coins * 120));
-		splitAttack(p);
-		spotlight(name, `${esc((e.gift || 'HEDİYE').toLocaleUpperCase('tr'))} ATTI!`, `+${Math.min(1500, coins * 120)} kütle · SALDIRI! ⚔️`);
+		const coins = Math.max(1, e.diamonds || 1), add = Math.min(6000, coins * 300);
+		grow(p, add); splitAttack(p);
+		spotlight(name, `${esc((e.gift || 'HEDİYE').toLocaleUpperCase('tr'))} ATTI!`, `+${add} · SALDIRI! ⚔️`);
 		emit('ag_gift', {user: name, gift: e.gift || 'hediye'});
 	}
 };
 window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user, text});
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
-function biggest(p) { return p.cells.reduce((a, c) => (!a || c.mass > a.mass ? c : a), null); }
-function grow(p, m) { const c = biggest(p); if (c) { c.mass = Math.min(MAX_MASS, c.mass + m); } }
-function splitCell(c, dirX, dirY, power = 780) {
+function grow(p, m) { const c = biggest(p); if (c) c.mass = Math.min(MAX_MASS, c.mass + m); }
+function mergeDelay(mass) { return 5000 + mass * 0.6; }   // fast merges keep it frantic
+function splitCell(c, dx, dy, power = 1500) {
 	const p = c.p;
 	if (p.cells.length >= MAX_PIECES || c.mass < 36) return null;
 	c.mass /= 2;
-	const n = cell(p, c.x + dirX * c.r * 0.5, c.y + dirY * c.r * 0.5, c.mass);
-	n.vx = dirX * power; n.vy = dirY * power;
-	const now = Date.now(), wait = 12000 + c.mass * 8;
-	c.mergeAt = n.mergeAt = now + wait;
+	const n = cell(p, c.x + dx * c.r * 0.3, c.y + dy * c.r * 0.3, c.mass);
+	n.vx = dx * power; n.vy = dy * power;
+	c.mergeAt = n.mergeAt = Date.now() + mergeDelay(c.mass * 2);
 	p.cells.push(n);
 	return n;
 }
-function splitAttack(p) {
-	// launch toward the closest edible cell, or straight at the target
-	const c = biggest(p); if (!c) return;
+function nearestPrey(p, c, ratio = 2.5) {
 	let best = null, bd = 1e9;
-	for (const q of players.values()) if (q !== p) for (const o of q.cells) {
+	for (const q of players.values()) if (q !== p && q.alive) for (const o of q.cells) {
 		const d = Math.hypot(o.x - c.x, o.y - c.y);
-		if (o.mass * 1.25 < c.mass / 2 && d < bd) { bd = d; best = o; }
+		if (o.mass * ratio < c.mass && d < bd && d < c.r * 4 + 500) { bd = d; best = o; }
 	}
-	const tx = best ? best.x : p.target.x, ty = best ? best.y : p.target.y;
-	const d = Math.hypot(tx - c.x, ty - c.y) || 1;
-	for (const piece of [...p.cells]) splitCell(piece, (tx - piece.x) / d, (ty - piece.y) / d);
+	return best;
+}
+function splitAttack(p) {
+	const c = biggest(p); if (!c) return;
+	const prey = nearestPrey(p, c);
+	const tx = prey ? prey.x : p.target.x, ty = prey ? prey.y : p.target.y;
+	for (const piece of [...p.cells]) { const d = Math.hypot(tx - piece.x, ty - piece.y) || 1; splitCell(piece, (tx - piece.x) / d, (ty - piece.y) / d); }
+	p.target = {x: tx, y: ty}; p.steerUntil = Math.max(p.steerUntil, Date.now() + 1200);
+}
+function eject(p, n) {
+	for (const c of p.cells) for (let k = 0; k < n; k++) {
+		if (c.mass < 40) break;
+		const d = Math.hypot(p.target.x - c.x, p.target.y - c.y) || 1, a = Math.atan2(p.target.y - c.y, p.target.x - c.x) + rand(-0.25, 0.25);
+		c.mass -= 16;
+		blobs.push({x: c.x + Math.cos(a) * c.r, y: c.y + Math.sin(a) * c.r, vx: Math.cos(a) * 1300, vy: Math.sin(a) * 1300, mass: 13, c: c.p.color, born: Date.now()});
+	}
 }
 
 // ---------------------------------------------------------------- brains
 function think(p, now) {
 	if (!p.alive || now < p.nextThink) return;
-	p.nextThink = now + 220 + Math.random() * 120;
+	p.nextThink = now + 160 + Math.random() * 120;
 	if (now < p.steerUntil) return;
 	const me = biggest(p); if (!me) return;
+	const ctr = centre(p);
 	const smallest = p.cells.reduce((a, c) => Math.min(a, c.mass), Infinity);
 	let fx = 0, fy = 0, prey = null, preyScore = 0;
 	for (const q of players.values()) {
 		if (q === p || !q.alive) continue;
 		for (const o of q.cells) {
-			const dx = o.x - me.x, dy = o.y - me.y, d = Math.hypot(dx, dy) || 1;
-			if (o.mass > smallest * 1.25 && d < o.r + 420) { const w = (o.mass / smallest) / (d * d) * 1e5; fx -= (dx / d) * w; fy -= (dy / d) * w; }
-			else if (o.mass * 1.25 < me.mass && d < 520) { const s = o.mass / d; if (s > preyScore) { preyScore = s; prey = o; } }
+			const dx = o.x - ctr.x, dy = o.y - ctr.y, d = Math.hypot(dx, dy) || 1;
+			if (o.mass > smallest * 1.3 && d < o.r + 650) { const w = (o.mass / smallest) / (d * d) * 2e5; fx -= (dx / d) * w; fy -= (dy / d) * w; }
+			else if (o.mass * 1.3 < me.mass && d < 800) { const s = o.mass / d; if (s > preyScore) { preyScore = s; prey = o; } }
 		}
 	}
-	if (me.mass > 160) for (const m of mines) {
-		const dx = m.x - me.x, dy = m.y - me.y, d = Math.hypot(dx, dy) || 1;
-		if (d < me.r + 160) { fx -= (dx / d) * 40; fy -= (dy / d) * 40; }
+	if (me.mass > 130) for (const v of viruses) {
+		const dx = v.x - me.x, dy = v.y - me.y, d = Math.hypot(dx, dy) || 1;
+		if (d < me.r + 220) { fx -= (dx / d) * 60; fy -= (dy / d) * 60; }
 	}
 	let tx, ty;
-	if (Math.hypot(fx, fy) > 3) { tx = me.x + fx * 50; ty = me.y + fy * 50; }
-	else if (prey) { tx = prey.x; ty = prey.y; }
-	else {
-		// graze: densest nearby pellet, with a drifting wander so cells don't freeze
+	if (Math.hypot(fx, fy) > 3) { tx = ctr.x + fx * 80; ty = ctr.y + fy * 80; }
+	else if (prey) {
+		tx = prey.x; ty = prey.y;
+		// a hunter close enough splits onto its prey, like a real player would
+		const d = Math.hypot(prey.x - me.x, prey.y - me.y);
+		if (!p.bot || Math.random() < 0.5) if (prey.mass * 2.6 < me.mass && d < me.r * 2.6 + 120 && p.cells.length < 4 && now - (p.lastSplit || 0) > 4000) { p.lastSplit = now; p.target = {x: tx, y: ty}; splitAttack(p); return; }
+	} else {
 		let bp = null, bd = 1e9;
-		for (const pl of pellets) { const d = Math.hypot(pl.x - me.x, pl.y - me.y); if (d < bd) { bd = d; bp = pl; } }
-		p.wander += rand(-0.6, 0.6);
-		tx = bp ? bp.x + Math.cos(p.wander) * 60 : me.x + Math.cos(p.wander) * 300;
-		ty = bp ? bp.y + Math.sin(p.wander) * 60 : me.y + Math.sin(p.wander) * 300;
+		for (let i = 0; i < pellets.length; i += 3) { const pl = pellets[i], d = Math.hypot(pl.x - ctr.x, pl.y - ctr.y); if (d < bd) { bd = d; bp = pl; } }
+		p.wander += rand(-0.5, 0.5);
+		tx = bp ? bp.x + Math.cos(p.wander) * 80 : ctr.x + Math.cos(p.wander) * 400;
+		ty = bp ? bp.y + Math.sin(p.wander) * 80 : ctr.y + Math.sin(p.wander) * 400;
 	}
-	// walls push the target back in
 	p.target = {x: clamp(tx, me.r, WORLD - me.r), y: clamp(ty, me.r, WORLD - me.r)};
 }
 
@@ -175,38 +184,52 @@ function update(dt, now) {
 		think(p, now);
 		for (const c of p.cells) {
 			const dx = p.target.x - c.x, dy = p.target.y - c.y, d = Math.hypot(dx, dy);
-			const sp = speedOf(c.mass) * Math.min(1, d / 60);
+			const sp = speedOf(c.mass) * Math.min(1, d / 80);
 			if (d > 1) { c.x += (dx / d) * sp * dt; c.y += (dy / d) * sp * dt; }
-			c.x += c.vx * dt; c.y += c.vy * dt; c.vx *= Math.pow(0.02, dt); c.vy *= Math.pow(0.02, dt);
-			if (c.mass > 200) c.mass -= c.mass * 0.0016 * dt;   // big cells slowly shrink
-			c.r += (radius(c.mass) - c.r) * Math.min(1, dt * 10);
-			c.x = clamp(c.x, c.r * 0.5, WORLD - c.r * 0.5); c.y = clamp(c.y, c.r * 0.5, WORLD - c.r * 0.5);
+			c.x += c.vx * dt; c.y += c.vy * dt; const f = Math.pow(0.004, dt); c.vx *= f; c.vy *= f;
+			if (c.mass > 300) c.mass -= c.mass * 0.002 * dt;
+			c.r += (radius(c.mass) - c.r) * Math.min(1, dt * 12);
+			c.x = clamp(c.x, 0, WORLD); c.y = clamp(c.y, 0, WORLD);
 		}
-		// own pieces: push apart until they may merge, then merge on overlap
 		for (let i = 0; i < p.cells.length; i++) for (let j = i + 1; j < p.cells.length; j++) {
-			const a = p.cells[i], b = p.cells[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = a.r + b.r;
+			const a = p.cells[i], b = p.cells[j]; if (!a.mass || !b.mass) continue;
+			const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = a.r + b.r;
 			if (now > a.mergeAt && now > b.mergeAt) {
-				if (d < Math.max(a.r, b.r)) { a.mass += b.mass; a.x = (a.x * a.mass + b.x * b.mass) / (a.mass + b.mass); b.mass = 0; }
-			} else if (d < min) { const push = (min - d) / 2; a.x -= (dx / d) * push; a.y -= (dy / d) * push; b.x += (dx / d) * push; b.y += (dy / d) * push; }
+				if (d < Math.max(a.r, b.r) * 0.9) { const m = a.mass + b.mass; a.x = (a.x * a.mass + b.x * b.mass) / m; a.y = (a.y * a.mass + b.y * b.mass) / m; a.mass = m; b.mass = 0; }
+				else { a.x += dx * 0.02; a.y += dy * 0.02; b.x -= dx * 0.02; b.y -= dy * 0.02; }   // pull together
+			} else if (d < min && Math.hypot(a.vx, a.vy) + Math.hypot(b.vx, b.vy) < 300) { const push = (min - d) / 2; a.x -= (dx / d) * push; a.y -= (dy / d) * push; b.x += (dx / d) * push; b.y += (dy / d) * push; }
 		}
 		p.cells = p.cells.filter((c) => c.mass > 0);
 	}
 	const all = [];
 	for (const p of players.values()) if (p.alive) for (const c of p.cells) all.push(c);
-	// pellets
-	for (const c of all) for (let i = pellets.length - 1; i >= 0; i--) {
-		const pl = pellets[i];
-		if (Math.abs(pl.x - c.x) < c.r && Math.abs(pl.y - c.y) < c.r && Math.hypot(pl.x - c.x, pl.y - c.y) < c.r) { c.mass += 1; pellets.splice(i, 1); }
+	// pellets and ejected blobs
+	for (const c of all) {
+		for (let i = pellets.length - 1; i >= 0; i--) { const pl = pellets[i]; if (Math.abs(pl.x - c.x) < c.r && Math.abs(pl.y - c.y) < c.r && Math.hypot(pl.x - c.x, pl.y - c.y) < c.r) { c.mass += 1; pellets.splice(i, 1); } }
+		for (let i = blobs.length - 1; i >= 0; i--) { const b = blobs[i]; if (now - b.born > 300 && Math.hypot(b.x - c.x, b.y - c.y) < c.r) { c.mass += b.mass; blobs.splice(i, 1); } }
 	}
 	while (pellets.length < PELLETS) pellets.push(newPellet());
+	for (const b of blobs) { b.x += b.vx * dt; b.y += b.vy * dt; const f = Math.pow(0.002, dt); b.vx *= f; b.vy *= f; b.x = clamp(b.x, 0, WORLD); b.y = clamp(b.y, 0, WORLD); }
+	// viruses eat blobs; after 7 they fire a new virus
+	for (const v of viruses) {
+		v.rot += dt * 0.3; v.x += v.vx * dt; v.y += v.vy * dt; const f = Math.pow(0.01, dt); v.vx *= f; v.vy *= f;
+		v.x = clamp(v.x, v.r, WORLD - v.r); v.y = clamp(v.y, v.r, WORLD - v.r);
+		for (let i = blobs.length - 1; i >= 0; i--) {
+			const b = blobs[i];
+			if (Math.hypot(b.x - v.x, b.y - v.y) < v.r) {
+				blobs.splice(i, 1); v.fed++;
+				if (v.fed >= 7 && viruses.length < VIRUSES * 2) { v.fed = 0; const a = Math.atan2(b.vy, b.vx); viruses.push({x: v.x, y: v.y, mass: VIRUS_MASS, r: v.r, fed: 0, rot: 0, vx: Math.cos(a) * 1400, vy: Math.sin(a) * 1400}); }
+			}
+		}
+	}
 	// eating: 25% bigger and covering the centre
 	all.sort((a, b) => b.mass - a.mass);
 	for (const a of all) {
 		if (a.mass <= 0) continue;
 		for (const b of all) {
 			if (b === a || b.mass <= 0 || b.p === a.p || a.mass < b.mass * 1.25) continue;
-			if (Math.hypot(a.x - b.x, a.y - b.y) < a.r - b.r * 0.4) {
-				a.mass = Math.min(MAX_MASS, a.mass + b.mass); b.mass = 0;
+			if (Math.hypot(a.x - b.x, a.y - b.y) < a.r - b.r * 0.35) {
+				a.mass = Math.min(MAX_MASS, a.mass + b.mass); b.mass = 0; a.p.ateAt = now;
 				const victim = b.p;
 				victim.cells = victim.cells.filter((c) => c.mass > 0);
 				if (!victim.cells.length) died(victim, a.p);
@@ -214,35 +237,59 @@ function update(dt, now) {
 		}
 	}
 	for (const p of players.values()) p.cells = p.cells.filter((c) => c.mass > 0);
-	// mines burst big cells
-	for (const m of mines) {
-		m.rot += dt * 0.4;
+	// viruses pop big cells into many pieces
+	for (let vi = viruses.length - 1; vi >= 0; vi--) {
+		const v = viruses[vi];
 		for (const c of all) {
-			if (c.mass <= 160 || c.mass <= 0) continue;
-			if (Math.hypot(c.x - m.x, c.y - m.y) < c.r - MINE_R * 0.3) {
-				const n = Math.min(MAX_PIECES - c.p.cells.length + 1, 6);
-				if (n < 2) continue;
-				const each = c.mass / n; c.mass = each;
-				const now2 = Date.now();
-				for (let k = 1; k < n; k++) {
-					const a = (k / n) * TAU + rand(-0.3, 0.3);
-					const piece = cell(c.p, c.x, c.y, each); piece.vx = Math.cos(a) * 700; piece.vy = Math.sin(a) * 700; piece.mergeAt = now2 + 15000;
-					c.p.cells.push(piece);
+			if (c.mass <= v.mass * 1.3 || c.mass <= 0) continue;
+			if (Math.hypot(c.x - v.x, c.y - v.y) < c.r - v.r * 0.4) {
+				c.mass += v.mass;
+				const room = MAX_PIECES - c.p.cells.length, n = Math.min(room, Math.max(2, Math.floor(c.mass / 60)), 15);
+				if (n >= 1) {
+					const each = c.mass / (n + 1); c.mass = each;
+					for (let k = 0; k < n; k++) { const a = (k / n) * TAU + rand(-0.2, 0.2), piece = cell(c.p, c.x, c.y, each); piece.vx = Math.cos(a) * 1100; piece.vy = Math.sin(a) * 1100; piece.mergeAt = now + mergeDelay(each * n); c.p.cells.push(piece); }
+					c.mergeAt = now + mergeDelay(each * n);
 				}
-				c.mergeAt = now2 + 15000;
-				Object.assign(m, freeSpot(MINE_R));   // the mine pops and reappears elsewhere
-				feed(c.p.name, 'dikene çarptı, PARÇALANDI! 💥', false);
+				viruses.splice(vi, 1);
+				if (!c.p.bot) { feed(c.p.name, 'dikene girdi, PATLADI! 💥'); emit('ag_pop', {user: c.p.name}); }
 				break;
 			}
 		}
 	}
-	for (const p of players.values()) if (p.alive) p.best = Math.max(p.best, massOf(p));
+	while (viruses.length < VIRUSES) { const s = freeSpot(radius(VIRUS_MASS)); viruses.push({x: s.x, y: s.y, mass: VIRUS_MASS, r: radius(VIRUS_MASS), fed: 0, rot: 0, vx: 0, vy: 0}); }
 }
 function died(victim, eater) {
 	victim.alive = false; victim.cells = [];
-	if (!victim.bot || !eater.bot) eatFeed(eater.name, victim.name);
-	if (!victim.bot || !eater.bot) emit('ag_eat', {eater: eater.name, eaten: victim.name, eaterBot: eater.bot, eatenBot: victim.bot});
-	if (victim.bot) setTimeout(balanceBots, 4000);
+	if (!victim.bot || !eater.bot) { eatFeed(eater.name, victim.name); emit('ag_eat', {eater: eater.name, eaten: victim.name, eaterBot: eater.bot, eatenBot: victim.bot}); }
+	if (!victim.bot) camOn(eater, 3500);
+	if (victim.bot) setTimeout(balanceBots, 3000);
+}
+
+// ---------------------------------------------------------------- camera
+const cam = {x: WORLD / 2, y: WORLD / 2, z: 0.5};
+let camP = null, camUntil = 0;
+function camOn(p, ms) { if (p?.alive) { camP = p; camUntil = Date.now() + ms; } }
+function chooseCam(now) {
+	if (camP?.alive && now < camUntil) return;
+	const alive = [...players.values()].filter((p) => p.alive);
+	const humans = alive.filter((p) => !p.bot);
+	const fresh = humans.filter((p) => now - p.bornAt < 5000).sort((a, b) => b.bornAt - a.bornAt)[0];
+	if (fresh && camP !== fresh) return camOn(fresh, 4500);
+	const pool = humans.length ? humans : alive;
+	const hunter = pool.filter((p) => now - p.ateAt < 2000).sort((a, b) => massOf(b) - massOf(a))[0];
+	if (hunter) return camOn(hunter, 4000);
+	// otherwise rotate through humans (everyone gets screen time), falling back to the leader
+	if (humans.length) { humans.sort((a, b) => (a.camAt || 0) - (b.camAt || 0)); const p = humans[0]; p.camAt = now; return camOn(p, 7000); }
+	camOn(alive.sort((a, b) => massOf(b) - massOf(a))[0], 7000);
+}
+function updateCam(dt, now) {
+	chooseCam(now);
+	if (!camP?.alive) return;
+	const c = centre(camP); if (!c) return;
+	let maxD = 0; for (const k of camP.cells) maxD = Math.max(maxD, Math.hypot(k.x - c.x, k.y - c.y) + k.r);
+	const z = clamp(380 / Math.pow(Math.max(40, maxD), 0.82), 0.16, 1.35);
+	const f = Math.min(1, dt * 3);
+	cam.x += (c.x - cam.x) * f; cam.y += (c.y - cam.y) * f; cam.z += (z - cam.z) * Math.min(1, dt * 1.5);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -264,17 +311,20 @@ function spotlight(name, title, sub) {
 	s.innerHTML = `${avHtml(name)}<h2>${esc(name.slice(0, 20))}<br>${title}</h2><p>${sub}</p>`;
 	s.classList.remove('show'); void s.offsetWidth; s.classList.add('show');
 	clearTimeout(spotTimer); spotTimer = setTimeout(() => s.classList.remove('show'), 3500);
+	camOn(players.get(name), 5000);
 }
-let lastBoard = '';
-function board() {
-	const top = [...players.values()].filter((p) => p.alive).sort((a, b) => massOf(b) - massOf(a)).slice(0, 5);
-	const html = top.map((p, i) => `<div class="b">${avHtml(p.name)}<div class="n">${i === 0 ? '👑 ' : ''}${esc(p.name.slice(0, 12))}</div><div class="m">${Math.round(massOf(p))}</div></div>`).join('');
+let lastBoard = '', lastCam = '';
+function hud() {
+	const top = [...players.values()].filter((p) => p.alive).sort((a, b) => massOf(b) - massOf(a)).slice(0, 8);
+	const html = `<h5>SKOR</h5>${lastWinner ? `<div class="last">👑 son kral: ${esc(lastWinner.slice(0, 18))}</div>` : ''}` +
+		top.map((p, i) => `<div class="b${i === 0 ? ' top' : ''}"><span class="i">${i + 1}.</span>${avHtml(p.name)}<span class="n">${esc(p.name.slice(0, 13))}</span><span class="m">${Math.round(massOf(p))}</span></div>`).join('');
 	if (html !== lastBoard) { $('board').innerHTML = html; lastBoard = html; }
 	const k = top[0];
-	if (k && k.name !== king && !k.bot && massOf(k) > 150) { king = k.name; emit('ag_king', {user: k.name}); }
-	if (k) king = k.name;
+	if (k && k.name !== leaderName) { if (!k.bot && massOf(k) > 300) emit('ag_king', {user: k.name}); leaderName = k.name; }
+	const ch = camP ? `${avHtml(camP.name)}<div><small>📷 KAMERA</small><b>${esc(camP.name.slice(0, 18))}</b></div>` : '';
+	if (ch !== lastCam) { $('cam').innerHTML = ch; lastCam = ch; }
 	const left = Math.max(0, Math.ceil((roundEnds - Date.now()) / 1000));
-	if (left <= 60 && phase === 'play') $('status').textContent = `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} · en büyük olan KAZANIR!`;
+	$('timer').textContent = `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 }
 
 // ---------------------------------------------------------------- rounds
@@ -284,18 +334,18 @@ function endRound() {
 	const w = $('win');
 	if (top.length) {
 		const [first, ...rest] = top;
-		w.innerHTML = `<h3>👑 ARENA KRALI</h3><div class="first">${avHtml(first.name)}</div><h1>${esc(first.name.slice(0, 22))}</h1>
+		lastWinner = first.name;
+		w.innerHTML = `<h3>👑 OYUNUN KRALI</h3><div class="first">${avHtml(first.name)}</div><h1>${esc(first.name.slice(0, 22))}</h1>
 			<div class="rest">${rest.map((p, i) => `<div>${avHtml(p.name)}<span>${i + 2}. ${esc(p.name.slice(0, 14))}</span></div>`).join('')}</div>
-			<div class="next">Yeni arena başlıyor · yorum yaz, sen de gir!</div>`;
+			<div class="next">Yeni oyun başlıyor · yorum yaz, sen de gir!</div>`;
 		w.classList.add('show'); confetti();
 		emit('ag_win', {user: first.name, bot: first.bot});
 	}
 	setTimeout(() => {
 		w.classList.remove('show');
-		round++; roundEnds = Date.now() + ROUND_S * 1000; phase = 'play'; king = null;
-		$('status').textContent = 'küçükleri YUT, büyüklerden KAÇ · yön yaz: sol sağ yukarı aşağı';
+		round++; roundEnds = Date.now() + ROUND_S * 1000; phase = 'play'; leaderName = null;
 		setupArena();
-		for (const p of players.values()) if (p.alive) spawn(p, START_MASS);   // everyone alive restarts small
+		for (const p of players.values()) if (p.alive) spawn(p, START_MASS);
 		balanceBots();
 		emit('ag_round', {n: round});
 	}, RESULT_S * 1000);
@@ -303,54 +353,65 @@ function endRound() {
 
 // ---------------------------------------------------------------- drawing
 const cv = $('cv'), ctx = cv.getContext('2d');
-const W2S = (v) => v * SX;
-function drawMine(m) {
-	const x = W2S(m.x), y = OY + W2S(m.y), r = W2S(MINE_R), n = 18;
-	ctx.beginPath();
-	for (let i = 0; i <= n * 2; i++) { const a = m.rot + (i / (n * 2)) * TAU, rr = i % 2 ? r : r * 1.18; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-	ctx.closePath(); ctx.fillStyle = 'rgba(229,72,77,.85)'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#ff9aa0'; ctx.stroke();
-}
-function drawCell(c, t) {
-	const p = c.p, x = W2S(c.x), y = OY + W2S(c.y), r = W2S(c.r);
-	// soft jelly rim
-	const n = Math.max(24, Math.min(90, Math.round(r * 1.5))), amp = Math.min(2, r * 0.02);
-	ctx.beginPath();
-	for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, rr = r + (Math.sin(a * 7 + t * 0.005 + c.x * 0.01) + Math.sin(a * 11 - t * 0.003)) * amp * 0.5; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-	ctx.closePath();
-	ctx.fillStyle = p.color; ctx.fill();
-	if (p.img?.complete && p.img.naturalWidth) { ctx.save(); ctx.clip(); ctx.drawImage(p.img, x - r, y - r, 2 * r, 2 * r); ctx.restore(); }
-	ctx.lineWidth = Math.max(3, r * 0.08); ctx.strokeStyle = p.gold ? '#ffc400' : shade(p.color); ctx.stroke();
-	if (r > 16) {
-		const fs = clamp(r * 0.36, 13, 44);
-		ctx.font = `900 ${fs}px Montserrat`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-		ctx.lineWidth = Math.max(3, fs * 0.18); ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
-		const label = (p.name === king ? '👑 ' : '') + p.name.slice(0, 14);
-		ctx.strokeText(label, x, y); ctx.fillText(label, x, y);
-		if (r > 34) { ctx.font = `800 ${fs * 0.6}px Montserrat`; const m = String(Math.round(c.mass)); ctx.strokeText(m, x, y + fs * 0.85); ctx.fillText(m, x, y + fs * 0.85); }
-	}
-}
 const shadeCache = new Map();
 function shade(hex) {
 	if (shadeCache.has(hex)) return shadeCache.get(hex);
-	const n = parseInt(hex.slice(1), 16), f = 0.7, s = `rgb(${((n >> 16) & 255) * f | 0},${((n >> 8) & 255) * f | 0},${(n & 255) * f | 0})`;
+	const n = parseInt(hex.slice(1), 16), f = 0.72, s = `rgb(${((n >> 16) & 255) * f | 0},${((n >> 8) & 255) * f | 0},${(n & 255) * f | 0})`;
 	shadeCache.set(hex, s); return s;
+}
+function drawVirus(v) {
+	const n = Math.max(20, Math.round(v.r / 3));
+	ctx.beginPath();
+	for (let i = 0; i <= n * 2; i++) { const a = v.rot + (i / (n * 2)) * TAU, rr = i % 2 ? v.r : v.r * 1.08; ctx.lineTo(v.x + Math.cos(a) * rr, v.y + Math.sin(a) * rr); }
+	ctx.closePath(); ctx.fillStyle = 'rgba(51,204,51,.85)'; ctx.fill(); ctx.lineWidth = 6 / cam.z * 0.5; ctx.strokeStyle = '#1f8f1f'; ctx.stroke();
+}
+function drawCell(c, t) {
+	const p = c.p, {x, y, r} = c;
+	const n = clamp(Math.round(r * cam.z * 0.8), 24, 120), amp = Math.min(r * 0.012, 3);
+	ctx.beginPath();
+	for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, rr = r + (Math.sin(a * 7 + t * 0.005 + x * 0.01) + Math.sin(a * 11 - t * 0.003)) * amp * 0.5; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+	ctx.closePath();
+	ctx.fillStyle = p.color; ctx.fill();
+	if (p.img?.complete && p.img.naturalWidth) { ctx.save(); ctx.clip(); ctx.drawImage(p.img, x - r, y - r, 2 * r, 2 * r); ctx.restore(); }
+	ctx.lineWidth = Math.max(4 / cam.z, r * 0.07); ctx.strokeStyle = p.gold ? '#ffc400' : shade(p.color); ctx.stroke();
+	const sr = r * cam.z;
+	if (sr > 14) {
+		const fs = clamp(r * 0.32, 12 / cam.z, 400);
+		ctx.font = `900 ${fs}px Montserrat`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+		ctx.lineWidth = fs * 0.16; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
+		const label = (p.name === leaderName && c === biggest(p) ? '👑 ' : '') + p.name.slice(0, 14);
+		ctx.strokeText(label, x, y); ctx.fillText(label, x, y);
+		if (sr > 34) { ctx.font = `800 ${fs * 0.55}px Montserrat`; const m = String(Math.round(c.mass)); ctx.strokeText(m, x, y + fs * 0.85); ctx.fillText(m, x, y + fs * 0.85); }
+	}
 }
 function draw(t) {
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
-	ctx.fillStyle = '#0b0d16'; ctx.fillRect(0, 0, 1080, 1920);
-	// arena floor: dark with a faint dot lattice
-	ctx.fillStyle = '#121626'; ctx.fillRect(0, OY, 1080, 1080);
-	ctx.fillStyle = 'rgba(255,255,255,.06)';
-	for (let gx = 27; gx < 1080; gx += 54) for (let gy = 27; gy < 1080; gy += 54) ctx.fillRect(gx - 1.5, OY + gy - 1.5, 3, 3);
-	ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 4; ctx.strokeRect(2, OY + 2, 1076, 1076);
-	for (const pl of pellets) { ctx.fillStyle = pl.c; ctx.beginPath(); ctx.arc(W2S(pl.x), OY + W2S(pl.y), 5, 0, TAU); ctx.fill(); }
+	ctx.fillStyle = '#05060b'; ctx.fillRect(0, 0, VW, VH);
+	ctx.setTransform(cam.z, 0, 0, cam.z, CX - cam.x * cam.z, CY - cam.y * cam.z);
+	const x0 = cam.x - CX / cam.z, x1 = cam.x + (VW - CX) / cam.z, y0 = cam.y - CY / cam.z, y1 = cam.y + (VH - CY) / cam.z;
+	const inView = (x, y, r) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
+	// arena floor and grid
+	ctx.fillStyle = '#10131f'; ctx.fillRect(0, 0, WORLD, WORLD);
+	ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 2 / cam.z;
+	ctx.beginPath();
+	for (let gx = Math.max(0, Math.floor(x0 / 50) * 50); gx <= Math.min(WORLD, x1); gx += 50) { ctx.moveTo(gx, Math.max(0, y0)); ctx.lineTo(gx, Math.min(WORLD, y1)); }
+	for (let gy = Math.max(0, Math.floor(y0 / 50) * 50); gy <= Math.min(WORLD, y1); gy += 50) { ctx.moveTo(Math.max(0, x0), gy); ctx.lineTo(Math.min(WORLD, x1), gy); }
+	ctx.stroke();
+	ctx.strokeStyle = 'rgba(229,72,77,.6)'; ctx.lineWidth = 8 / cam.z; ctx.strokeRect(0, 0, WORLD, WORLD);
+	for (const pl of pellets) if (inView(pl.x, pl.y, pl.r)) { ctx.fillStyle = pl.c; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.r, 0, TAU); ctx.fill(); }
+	for (const b of blobs) if (inView(b.x, b.y, 40)) { ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, radius(b.mass), 0, TAU); ctx.fill(); ctx.strokeStyle = shade(b.c); ctx.lineWidth = 4; ctx.stroke(); }
 	const cells = [];
-	for (const p of players.values()) if (p.alive) for (const c of p.cells) cells.push(c);
+	for (const p of players.values()) if (p.alive) for (const c of p.cells) if (inView(c.x, c.y, c.r)) cells.push(c);
 	cells.sort((a, b) => a.mass - b.mass);
-	// small cells hide under mines, big ones are drawn over them
-	for (const c of cells) if (c.mass <= 160) drawCell(c, t);
-	for (const m of mines) drawMine(m);
-	for (const c of cells) if (c.mass > 160) drawCell(c, t);
+	for (const c of cells) if (c.mass <= VIRUS_MASS * 1.3) drawCell(c, t);
+	for (const v of viruses) if (inView(v.x, v.y, v.r * 1.1)) drawVirus(v);
+	for (const c of cells) if (c.mass > VIRUS_MASS * 1.3) drawCell(c, t);
+	// minimap, bottom right above TikTok's buttons area
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	const mx = 24, my = 1130, ms = 220, k = ms / WORLD;
+	ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(mx, my, ms, ms); ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 2; ctx.strokeRect(mx, my, ms, ms);
+	for (const p of players.values()) if (p.alive) for (const c of p.cells) { ctx.fillStyle = p === camP ? '#ffc400' : p.bot ? 'rgba(255,255,255,.35)' : p.color; ctx.beginPath(); ctx.arc(mx + c.x * k, my + c.y * k, Math.max(2.5, c.r * k), 0, TAU); ctx.fill(); }
+	ctx.strokeStyle = '#fff'; ctx.strokeRect(mx + x0 * k, my + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
 }
 function confetti() {
 	const c = $('confetti'), x = c.getContext('2d');
@@ -371,25 +432,26 @@ function frame(now) {
 	requestAnimationFrame(frame); frames++;
 	const dt = Math.min(0.05, (now - last) / 1000); last = now;
 	if (phase === 'play') update(dt, Date.now());
+	updateCam(dt, Date.now());
 	draw(now);
 }
 const stage = $('stage');
 function fit() { stage.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 1920)})`; }
 addEventListener('resize', fit); fit();
 setupArena(); balanceBots();
-setInterval(board, 300);
+setInterval(hud, 250);
 setInterval(() => { if (phase === 'play' && Date.now() >= roundEnds) endRound(); }, 250);
 setInterval(() => { if (phase === 'play') emit('ag_cta'); }, 45000);
 requestAnimationFrame(frame);
 emit('ag_round', {n: round});
-window.agState = () => ({phase, alive: [...players.values()].filter((p) => p.alive).map((p) => [p.name, Math.round(massOf(p)), p.cells.length])});
+window.agState = () => ({phase, cam: camP?.name, alive: [...players.values()].filter((p) => p.alive).map((p) => [p.name, Math.round(massOf(p)), p.cells.length])});
 window.gameReady = true;
 
 // ?demo=1: fake viewers for local screenshots only (never on the live stream)
 if (params.get('demo')) {
-	const names = ['ahmet_34', 'zeynep.06', 'kral35', 'elif', 'mert_16', 'bursalı', 'ece07', 'deniz', 'can.10', 'aslı', 'efe', 'burak_61'];
-	names.forEach((n, i) => setTimeout(() => window.ttEvent({type: 'comment', name: n, text: 'selam'}), 300 + i * 200));
-	setInterval(() => window.ttEvent({type: 'like', name: names[Math.floor(Math.random() * names.length)], count: 3}), 500);
-	setTimeout(() => window.ttEvent({type: 'follow', name: 'zeynep.06'}), 4000);
+	const names = ['ahmet_34', 'zeynep.06', 'kral35', 'elif', 'mert_16', 'bursalı', 'ece07', 'deniz'];
+	names.forEach((n, i) => setTimeout(() => window.ttEvent({type: 'comment', name: n, text: 'selam'}), 300 + i * 300));
+	setInterval(() => window.ttEvent({type: 'like', name: names[Math.floor(Math.random() * names.length)], count: 3}), 600);
 	setTimeout(() => window.ttEvent({type: 'gift', name: 'kral35', gift: 'Gül', diamonds: 5}), Number(params.get('giftAt') || 12000));
+	setTimeout(() => window.ttEvent({type: 'comment', name: 'kral35', text: 'böl'}), 16000);
 }

@@ -28,7 +28,7 @@ CHUNK = RATE * 2 // 50           # 20 ms of 16-bit mono
 VOICE = os.environ.get("MGP_VOICE") or "JBFqnCBsd6RMkjVDRZzb"
 MODEL = os.environ.get("MGP_TTS_MODEL") or "eleven_flash_v2_5"
 DAILY = int(os.environ.get("MGP_TTS_DAILY") or 12000)
-COOLDOWN = {"ag_join": 5, "ag_eat": 4, "ag_king": 15, "ag_cta": 40, "mr_join": 5, "mr_lead": 10, "mr_cta": 40, "pk_cta": 35, "lead": 25, "first": 10, "nobody": 30, "pk_lead": 20, "pk_join": 6, "pk_follow": 4}  # seconds between two lines of the same kind
+COOLDOWN = {"ag_join": 5, "ag_eat": 4, "ag_pop": 8, "ag_king": 15, "ag_cta": 40, "mr_join": 5, "mr_lead": 10, "mr_cta": 40, "pk_cta": 35, "lead": 25, "first": 10, "nobody": 30, "pk_lead": 20, "pk_join": 6, "pk_follow": 4}  # seconds between two lines of the same kind
 PRIORITY = {"ag_win": 5, "ag_gift": 5, "ag_follow": 4, "ag_eat": 3, "ag_king": 3, "ag_round": 2, "ag_cta": 2, "ag_join": 1, "mr_win": 5, "mr_gift": 5, "mr_first": 4, "mr_follow": 4, "mr_go": 3, "mr_lead": 3, "mr_lobby": 2, "mr_cta": 2, "mr_join": 1, "pk_cta": 2, "pk_gift": 5, "pk_win": 5, "pk_final": 4, "pk_follow": 3, "pk_lead": 3, "pk_round": 2, "pk_join": 1, "finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
 
 
@@ -93,6 +93,8 @@ def line_for(e):
         a, b = ("robot" if e.get("eaterBot") else spoken_name(e["eater"])), ("robotu" if e.get("eatenBot") else spoken_name(e["eaten"]))
         tail = f" {spoken_name(e['eaten'])}, yorum yaz geri dön!" if not e.get("eatenBot") else ""
         return random.choice([f"{a}, {b} yuttu!", f"Hapır! {a} {b} yedi!", f"{b} gitti! {a} yuttu!"]) + tail
+    if k == "ag_pop":
+        return random.choice([f"{spoken_name(e['user'])} dikene girdi, paramparça oldu!", f"Patladı! {spoken_name(e['user'])} dağıldı!"])
     if k == "ag_king":
         return random.choice([f"Arenanın yeni kralı {spoken_name(e['user'])}!", f"{spoken_name(e['user'])} en büyük hücre oldu!"])
     if k == "ag_win":
