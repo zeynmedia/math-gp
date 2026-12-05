@@ -299,7 +299,7 @@ def main():
     chrome, page = start_chrome()
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
-    query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4" if GPU else "latency=4")
+    query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4" if GPU or WINDOW else "latency=4")
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/index.html?music=0&{query}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):
