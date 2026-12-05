@@ -4,6 +4,10 @@ chat-downloader. Nothing opens on screen, so the PC stays usable; it only must n
 
     python stream/pc.py              # asks for the stream key once, stores it in stream/key.txt (git-ignored)
 
+Live Turkish commentary (stream/commentary.py) is mixed in when an ElevenLabs key is set, and the same picture goes
+to TikTok LIVE too when stream/tiktok.txt holds its RTMP address; both are entered with stream/ses-anahtari.ps1.
+TikTok comments join the game when MGP_TIKTOK (or stream/tiktok_user.txt) names the TikTok account (@user).
+
 Options (env): MGP_CHANNEL (default https://www.youtube.com/@nukieer/live), MGP_OUT=720 or 1080 (stream height
 1280 or 1920), MGP_FPS (30), MGP_QUERY (extra game params, e.g. latency=4).
 """
@@ -24,15 +28,27 @@ from pathlib import Path
 
 import websocket  # websocket-client
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from commentary import RATE as VOICE_RATE, Commentator  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 BOARD = ROOT / "data" / "leaderboard.json"
 KEYFILE = Path(__file__).with_name("key.txt")
-PORT, DEBUG_PORT = 8765, 9333
+TIKTOK_FILE = Path(__file__).with_name("tiktok.txt")
+TIKTOK_USER_FILE = Path(__file__).with_name("tiktok_user.txt")
+PORT, DEBUG_PORT, VOICE_PORT = 8765, 9333, 8766
 FPS = int(os.environ.get("MGP_FPS") or 30)
 OUT_H = 1920 if os.environ.get("MGP_OUT") == "1080" else 1280
 OUT_W = OUT_H * 9 // 16
 CHANNEL = os.environ.get("MGP_CHANNEL") or "https://www.youtube.com/@nukieer/live"
+# MGP_MODE=gpu: a dedicated machine with a modern NVIDIA card (e.g. RTX 3060) and a portrait 1080x1920 display
+# (real monitor turned to portrait or a virtual display). Chrome runs full screen on it and ffmpeg grabs that
+# display on the GPU (ddagrab) and encodes with NVENC: full quality at 60 fps instead of the ~19 fps screencast.
+GPU = os.environ.get("MGP_MODE") == "gpu"
+if GPU:
+    FPS, OUT_W, OUT_H = int(os.environ.get("MGP_FPS") or 60), 1080, 1920
+DISPLAY_IDX = int(os.environ.get("MGP_DISPLAY") or 0)
 
 
 def log(*a):
@@ -103,11 +119,30 @@ class Page:
         return (r or {}).get("result", {}).get("value")
 
 
+def display_origin():
+    """Top-left of the display ffmpeg will grab, so the Chrome window can be opened on it."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        rects = []
+        cb = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+        ctypes.windll.user32.EnumDisplayMonitors(0, 0, cb(lambda h, d, r, l: rects.append((r.contents.left, r.contents.top)) or 1), 0)
+        return rects[DISPLAY_IDX] if DISPLAY_IDX < len(rects) else (0, 0)
+    except Exception:
+        return 0, 0
+
+
 def start_chrome():
     chrome = find_chrome()
     profile = ROOT / ".chrome-profile"
-    args = [chrome, "--headless=new", f"--remote-debugging-port={DEBUG_PORT}", f"--user-data-dir={profile}", "--window-size=720,1280",
-            "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-background-timer-throttling",
+    if GPU:
+        x, y = display_origin()
+        mode = ["--kiosk", f"--window-position={x},{y}", "--window-size=1080,1920", "--start-fullscreen", "--disable-session-crashed-bubble", "--noerrdialogs"]
+    else:
+        mode = ["--headless=new", "--window-size=720,1280", "--mute-audio"]
+    args = [chrome, *mode, f"--remote-debugging-port={DEBUG_PORT}", f"--user-data-dir={profile}",
+            "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--ignore-gpu-blocklist", "--enable-gpu-rasterization",
             "about:blank"]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -136,27 +171,83 @@ def chat_reader(out: queue.Queue):
         time.sleep(20)
 
 
+def tiktok_reader(out: queue.Queue):
+    """TikTok LIVE comments through the unofficial TikTokLive library; they play exactly like YouTube chat."""
+    user = os.environ.get("MGP_TIKTOK") or (TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "")
+    if not user:
+        return
+    try:
+        from TikTokLive import TikTokLiveClient
+        from TikTokLive.events import CommentEvent
+    except ImportError:
+        log("TikTok yorumları kapalı: pip install TikTokLive")
+        return
+    import asyncio
+
+    while True:
+        try:
+            asyncio.set_event_loop(asyncio.new_event_loop())
+            client = TikTokLiveClient(unique_id=user if user.startswith("@") else "@" + user)
+
+            @client.on(CommentEvent)
+            async def on_comment(ev):
+                name = getattr(ev.user, "nickname", None) or getattr(ev.user, "unique_id", None) or "tiktok"
+                out.put((f"{name} ·tt", ev.comment or "", None))
+
+            log("TikTok yorumlarına bağlanılıyor:", user)
+            client.run()
+        except Exception as e:  # not live yet, sign server busy, network
+            log("TikTok sohbet bekleniyor:", type(e).__name__, str(e)[:80])
+        time.sleep(30)
+
+
+def tiktok_url():
+    u = TIKTOK_FILE.read_text(encoding="utf-8").strip() if TIKTOK_FILE.exists() else ""
+    return u if u.startswith("rtmp") else ""
+
+
 def encoder_args():
     """Prefer the graphics card's encoder; old cards or drivers fall back to the CPU."""
     test = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True)
     if test.returncode == 0:
         log("kodlayıcı: NVIDIA NVENC")
-        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "cbr", "-b:v", "4500k"]
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "cbr", "-b:v", "9000k" if GPU else "4500k", "-maxrate", "9000k" if GPU else "4500k", "-bufsize", "18000k"]
     log("kodlayıcı: işlemci (libx264)")
     return ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-b:v", "3500k", "-maxrate", "3500k", "-bufsize", "7000k"]
 
 
-def start_ffmpeg(key, enc):
+def start_ffmpeg(key, enc, voice=False):
     tracks = sorted((WEB / "assets" / "music").glob("*.mp3"))
     random.shuffle(tracks)
     lst = ROOT / "music.txt"
     lst.write_text("".join(f"file '{t.as_posix()}'\n" for _ in range(200) for t in tracks), encoding="utf-8")
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "-",
-           "-f", "concat", "-safe", "0", "-i", str(lst), "-map", "0:v", "-map", "1:a",
-           "-vf", f"scale={OUT_W}:{OUT_H},format=yuv420p", *enc, "-g", str(FPS * 2),
-           "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-af", "volume=0.35",
-           *(["-t", "25", "-y", os.environ["MGP_DRY"]] if os.environ.get("MGP_DRY") else ["-f", "flv", f"rtmp://a.rtmp.youtube.com/live2/{key}"])]
-    return subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    if GPU:  # grab the portrait display on the GPU; frames stay in video memory until NVENC
+        video_in = ["-f", "lavfi", "-i", f"ddagrab=output_idx={DISPLAY_IDX}:framerate={FPS}:draw_mouse=0"]
+        vf = ["-vf", f"scale_d3d11={OUT_W}:{OUT_H}"] if os.environ.get("MGP_SCALE") else []
+    else:
+        video_in = ["-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "-"]
+        vf = ["-vf", f"scale={OUT_W}:{OUT_H},format=yuv420p"]
+    if voice:  # commentary arrives as raw PCM on a local port; the music ducks under it
+        audio_in = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"tcp://127.0.0.1:{VOICE_PORT}?listen=1"]
+        audio = ["-filter_complex",
+                 "[1:a]volume=0.35,aresample=44100,aformat=channel_layouts=stereo[m];"
+                 "[2:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.6,asplit[v1][v2];"
+                 "[m][v1]sidechaincompress=threshold=0.015:ratio=10:attack=15:release=450[md];"
+                 "[md][v2]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]", "-map", "0:v", "-map", "[a]"]
+    else:
+        audio_in, audio = [], ["-map", "0:v", "-map", "1:a", "-af", "volume=0.35"]
+    targets = [f"rtmp://a.rtmp.youtube.com/live2/{key}"] + ([tiktok_url()] if tiktok_url() else [])
+    if os.environ.get("MGP_DRY"):
+        out = ["-t", "25", "-y", os.environ["MGP_DRY"]]
+    elif len(targets) == 1:
+        out = ["-f", "flv", targets[0]]
+    else:  # one encode, two platforms; if TikTok drops, YouTube keeps going
+        out = ["-flags", "+global_header", "-f", "tee", "|".join(f"[f=flv:onfail=ignore]{t}" for t in targets)]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *video_in,
+           "-f", "concat", "-safe", "0", "-i", str(lst), *audio_in, *audio,
+           *vf, *enc, "-g", str(FPS * 2),
+           "-c:a", "aac", "-b:a", "128k", "-ar", "44100", *out]
+    return subprocess.Popen(cmd, stdin=None if GPU else subprocess.PIPE)
 
 
 def save_board(page):
@@ -176,8 +267,9 @@ def main():
         KEYFILE.write_text(key)
     serve_web()
     chrome, page = start_chrome()
-    page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
-    query = os.environ.get("MGP_QUERY") or "latency=4"
+    if not GPU:
+        page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
+    query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4" if GPU else "latency=4")
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/index.html?music=0&{query}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):
@@ -186,13 +278,28 @@ def main():
     if BOARD.exists():
         page.eval(f"window.loadBoard({BOARD.read_text(encoding='utf-8')})")
     # capture at the stream size: encoding full-size JPEGs is what limits the frame rate
-    page.send("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": OUT_W, "maxHeight": OUT_H, "everyNthFrame": 1})
+    if not GPU:
+        page.send("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": OUT_W, "maxHeight": OUT_H, "everyNthFrame": 1})
 
     msgs: queue.Queue = queue.Queue()
     threading.Thread(target=chat_reader, args=(msgs,), daemon=True).start()
+    threading.Thread(target=tiktok_reader, args=(msgs,), daemon=True).start()
+    spiker = Commentator(log)
     enc = encoder_args()
-    ff = start_ffmpeg(key, enc)
-    log(f"yayın başladı → YouTube ({OUT_W}x{OUT_H} @ {FPS}fps). Kapatmak için Ctrl+C")
+    feed_stop = threading.Event()
+
+    def launch():
+        nonlocal feed_stop
+        feed_stop.set()
+        feed_stop = threading.Event()
+        proc = start_ffmpeg(key, enc, spiker.enabled)
+        if spiker.enabled:
+            threading.Thread(target=spiker.feed, args=(VOICE_PORT, feed_stop), daemon=True).start()
+        return proc
+
+    ff = launch()
+    log(f"yayın başladı → YouTube{' + TikTok' if tiktok_url() else ''} ({OUT_W}x{OUT_H} @ {FPS}fps). Kapatmak için Ctrl+C")
+    next_events = time.time()
 
     next_frame, next_report, next_save, fed, sent = time.time(), time.time() + 10, time.time() + 600, 0, 0
     try:
@@ -203,8 +310,8 @@ def main():
                     break
                 log("ffmpeg durdu, yeniden bağlanıyor")
                 time.sleep(3)
-                ff = start_ffmpeg(key, enc)
-            if now >= next_frame and page.frame:
+                ff = launch()
+            if not GPU and now >= next_frame and page.frame:
                 try:
                     ff.stdin.write(page.frame)
                     sent += 1
@@ -217,6 +324,10 @@ def main():
                 u, t, ts = msgs.get()
                 page.eval(f"window.chatMessage({json.dumps(u)}, {json.dumps(t)}, false, {json.dumps(ts)})")
                 fed += 1
+            if now >= next_events:
+                next_events = now + 0.25
+                for e in page.eval("window.drainEvents ? window.drainEvents() : []") or []:
+                    spiker.event(e)
             if now >= next_report:
                 next_report = now + (10 if os.environ.get("MGP_DRY") else 60)
                 log(f"oyun {page.eval('window.fps')} fps | yakalanan kare {page.frames} | gönderilen {sent} | yorum {fed}")
@@ -228,6 +339,7 @@ def main():
         log("kapatılıyor")
     finally:
         save_board(page)
+        feed_stop.set()
         ff.terminate()
         chrome.terminate()
 

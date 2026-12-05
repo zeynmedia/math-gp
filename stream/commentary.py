@@ -1,0 +1,219 @@
+"""Live Turkish race commentary: game events -> a spoken line (ElevenLabs) -> a PCM track ffmpeg mixes into the stream.
+
+The game pushes events (lights, first answer, lead change, last lap, winner...) and pc.py hands them to
+Commentator.event(). A line is picked from templates, voiced by ElevenLabs once and cached on disk, and written into
+ffmpeg's voice input in real time; between lines that input carries silence, and ffmpeg ducks the music under it.
+
+Key: env ELEVENLABS_API_KEY or stream/elevenlabs.txt (git-ignored). Options: MGP_VOICE (voice id),
+MGP_TTS_MODEL (eleven_flash_v2_5), MGP_TTS_DAILY (characters per day sent to ElevenLabs, default 12000).
+"""
+import hashlib
+import json
+import os
+import random
+import re
+import socket
+import threading
+import time
+import urllib.request
+from datetime import date
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+KEYFILE = HERE / "elevenlabs.txt"
+CACHE = HERE / "tts-cache"
+RATE = 24000                     # pcm_24000 works on every ElevenLabs plan (44.1 kHz PCM needs Pro)
+CHUNK = RATE * 2 // 50           # 20 ms of 16-bit mono
+VOICE = os.environ.get("MGP_VOICE") or "JBFqnCBsd6RMkjVDRZzb"
+MODEL = os.environ.get("MGP_TTS_MODEL") or "eleven_flash_v2_5"
+DAILY = int(os.environ.get("MGP_TTS_DAILY") or 12000)
+COOLDOWN = {"lead": 25, "first": 10, "nobody": 30}  # seconds between two lines of the same kind
+PRIORITY = {"finish": 5, "lastlap": 4, "lead": 3, "track": 3, "lights": 2, "go": 2, "vote": 2, "nobody": 1, "first": 1}
+
+
+def api_key():
+    k = os.environ.get("ELEVENLABS_API_KEY") or (KEYFILE.read_text(encoding="utf-8").strip() if KEYFILE.exists() else "")
+    return k if k and k != "-" else ""
+
+
+def spoken_name(user, bot=False):
+    """Chat handles read aloud: no @, emoji or digits soup; long ones cut."""
+    name = re.sub(r"[^0-9A-Za-zÇĞİÖŞÜçğıöşü ]+", " ", (user or "").replace("_", " ").replace("🤖", "")).strip()
+    name = re.sub(r"\d{3,}", "", name).strip() or "bir izleyici"
+    name = " ".join(name.split()[:3])[:22]
+    return f"bot {name}" if bot else name
+
+
+def team(t):
+    return {"STARS": "Stars", "ZORE": "Zore", "THUNDER": "Thunder", "VENOM": "Venom", "BLAZE": "Blaze"}.get(t, t.title())
+
+
+def line_for(e):
+    k = e["kind"]
+    if k == "lights":
+        return random.choice([
+            f"Araçlar gridde! {e.get('place', '')}. Yorum yaz, takımına katıl!",
+            "Motorlar ısındı, ışıklar yanıyor. Cevapları hazırlayın!",
+            "Yeni yarış başlıyor! Sorulara ilk cevap veren takımına hız kazandırır.",
+        ])
+    if k == "go":
+        return random.choice(["Işıklar söndü, yarış başladı!", "Ve start! Gaz kökle!", "Işıklar söndü, haydi bakalım!"])
+    if k == "first":
+        who, s = spoken_name(e["user"], e.get("bot")), e["secs"]
+        speed = "inanılmaz hızlı" if s < 3 else "çok hızlı" if s < 6 else "doğru"
+        extra = f" Üst üste {e['streak']}. cevap!" if e.get("streak", 0) >= 3 else ""
+        hard = " Hem de zor soruyu," if e.get("hard") else ""
+        return random.choice([
+            f"{who}{hard} {speed}! {team(e['team'])} uçuşa geçti!{extra}",
+            f"İlk cevap geldi, {who}! {team(e['team'])} turbo aldı!{extra}",
+            f"{s:.1f} saniye! {who}, {team(e['team'])} için bastırıyor!{extra}",
+        ])
+    if k == "nobody":
+        return random.choice([f"Kimse bilemedi! Cevap {e['answer']} idi.", f"Of, {e['sum']} kimseden çıkmadı. Cevap {e['answer']}!"])
+    if k == "lead":
+        return random.choice([
+            f"Liderlik değişti! {team(e['team'])} öne geçti!",
+            f"{team(e['team'])}, {team(e['from'])} takımını geçiyor! Yeni lider!",
+            f"Müthiş atak! {team(e['team'])} artık önde!",
+        ])
+    if k == "lastlap":
+        close = e.get("gap", 9) < 2.5
+        return (f"Son tur! {team(e['team'])} önde ama {team(e['second'])} ensesinde!" if close
+                else f"Son tur! {team(e['team'])} rahat görünüyor, ama bir doğru cevap her şeyi değiştirir!")
+    if k == "finish":
+        mvp = f" Yarışın yıldızı {spoken_name(e['mvp'], e.get('mvpBot'))}!" if e.get("mvp") else ""
+        return random.choice([f"Damalı bayrak! Kazanan {team(e['team'])}!{mvp}", f"Ve yarışı {team(e['team'])} kazanıyor!{mvp}"])
+    if k == "vote":
+        return "Sıradaki pisti siz seçiyorsunuz! Yoruma A, B ya da C yazın!"
+    if k == "track":
+        return f"Seçim yapıldı! Sıradaki yarış {e['city']}, {e['name']}!"
+    return None
+
+
+class Commentator:
+    def __init__(self, log):
+        self.log = log
+        self.key = api_key()
+        self.enabled = bool(self.key)
+        self.queue = []          # (priority, queued at, text)
+        self.last = {}           # kind -> when it was last voiced
+        self.cv = threading.Condition()
+        self.pcm = bytearray()   # voice audio waiting to be played
+        self.pcm_lock = threading.Lock()
+        self.used = self._load_usage()
+        CACHE.mkdir(exist_ok=True)
+        if self.enabled:
+            threading.Thread(target=self._speaker, daemon=True).start()
+            log(f"spiker açık: ElevenLabs {MODEL}, ses {VOICE}, günlük {DAILY} karakter (bugün {self.used['chars']})")
+        else:
+            log("spiker kapalı (ElevenLabs anahtarı yok: stream/ses-anahtari.ps1)")
+
+    # ---------- usage cap ----------
+    def _load_usage(self):
+        f = CACHE / "usage.json"
+        try:
+            u = json.loads(f.read_text(encoding="utf-8"))
+            if u.get("day") == date.today().isoformat():
+                return u
+        except Exception:
+            pass
+        return {"day": date.today().isoformat(), "chars": 0}
+
+    def _spend(self, n):
+        if self.used["day"] != date.today().isoformat():
+            self.used = {"day": date.today().isoformat(), "chars": 0}
+        self.used["chars"] += n
+        (CACHE / "usage.json").write_text(json.dumps(self.used), encoding="utf-8")
+
+    # ---------- events in ----------
+    def busy(self):
+        with self.pcm_lock:
+            return len(self.pcm) > CHUNK * 10
+
+    def event(self, e):
+        if not self.enabled:
+            return
+        p = PRIORITY.get(e.get("kind"), 0)
+        if time.time() - self.last.get(e.get("kind"), 0) < COOLDOWN.get(e.get("kind"), 0):
+            return
+        if p <= 1 and (self.busy() or self.queue):  # small moments only when the mic is free
+            return
+        text = line_for(e)
+        if not text:
+            return
+        self.last[e["kind"]] = time.time()
+        with self.cv:
+            self.queue.append((p, time.time(), text))
+            self.queue.sort(key=lambda x: (-x[0], x[1]))
+            del self.queue[2:]   # stale lines are worse than silence
+            self.cv.notify()
+
+    # ---------- text -> pcm ----------
+    def _tts(self, text):
+        f = CACHE / (hashlib.sha1(f"{VOICE}|{MODEL}|{text}".encode()).hexdigest()[:20] + ".pcm")
+        if f.exists():
+            return f.read_bytes()
+        if self.used["chars"] + len(text) > DAILY:
+            return None
+        body = json.dumps({"text": text, "model_id": MODEL, "language_code": "tr",
+                           "voice_settings": {"stability": 0.32, "similarity_boost": 0.8, "style": 0.55, "speed": 1.12}}).encode()
+        req = urllib.request.Request(f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE}?output_format=pcm_{RATE}", data=body,
+                                     headers={"xi-api-key": self.key, "Content-Type": "application/json"})
+        pcm = urllib.request.urlopen(req, timeout=20).read()
+        self._spend(len(text))
+        if len(text) < 90:       # names make most lines unique; the fixed ones are worth keeping
+            f.write_bytes(pcm)
+        return pcm
+
+    def _speaker(self):
+        warned = False
+        while True:
+            with self.cv:
+                while not self.queue:
+                    self.cv.wait()
+                p, at, text = self.queue.pop(0)
+            if time.time() - at > 8:
+                continue
+            try:
+                pcm = self._tts(text)
+            except Exception as ex:
+                self.log("spiker hatası:", type(ex).__name__, str(ex)[:120])
+                time.sleep(5)
+                continue
+            if pcm is None:
+                if not warned:
+                    self.log(f"spiker günlük sınırda ({DAILY} karakter), yarın devam")
+                    warned = True
+                continue
+            warned = False
+            with self.pcm_lock:
+                self.pcm += b"\0" * (CHUNK * 5) + pcm
+            self.log("🎙️", text)
+            while self.busy():
+                time.sleep(0.1)
+
+    # ---------- pcm out: ffmpeg listens on a TCP port and reads 24 kHz mono s16le in real time ----------
+    def feed(self, port, stop):
+        """Connects to ffmpeg's voice input and writes voice or silence every 20 ms until stop is set."""
+        silence = b"\0" * CHUNK
+        while not stop.is_set():
+            try:
+                s = socket.create_connection(("127.0.0.1", port), timeout=2)
+            except OSError:
+                time.sleep(0.2)
+                continue
+            s.settimeout(5)
+            t = time.perf_counter()
+            try:
+                s.sendall(silence * 10)  # a little lead so ffmpeg never waits on us
+                while not stop.is_set():
+                    with self.pcm_lock:
+                        chunk = bytes(self.pcm[:CHUNK])
+                        del self.pcm[:CHUNK]
+                    s.sendall(chunk.ljust(CHUNK, b"\0"))
+                    t += 0.02
+                    time.sleep(max(0, t - time.perf_counter()))
+            except OSError:
+                pass
+            finally:
+                s.close()

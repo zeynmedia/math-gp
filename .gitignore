@@ -2,3 +2,7 @@ music.txt
 __pycache__/
 stream/key.txt
 .chrome-profile/
+stream/elevenlabs.txt
+stream/tiktok.txt
+stream/tiktok_user.txt
+stream/tts-cache/

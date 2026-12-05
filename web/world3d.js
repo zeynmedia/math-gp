@@ -175,6 +175,7 @@ export async function loadMap(m) {
 	g.traverse((o) => { if (o.isMesh) o.castShadow = !LOW; });
 	trackGroup = g; scene.add(g);
 	world.current = m;
+	TV_SPOTS = [0.08, 0.2, 0.33, 0.47, 0.6, 0.74, 0.88].map((u) => { const f = at(u * world.L); return f.p.clone().addScaledVector(f.n, ROAD_W / 2 + 12).setY(4); });
 	console.log(`[map] ${m.name}: ${Math.round(world.L)} m`);
 }
 
@@ -239,3 +240,15 @@ export function placeCamera(pos, bearing, pitch, zoom) {
 	sun.position.copy(pos).add(new THREE.Vector3(60, 140, 40)); sun.target.position.copy(pos);
 }
 export function repaint() { renderer.render(scene, camera); }
+
+// ---------- classic TV camera: lerp toward a wanted position and look target ----------
+let lookAt = null;
+export function aim(want, look, k, fov, dt) {
+	camera.position.lerp(want, k);
+	lookAt = k >= 1 || !lookAt ? look.clone() : lookAt.lerp(look, k);
+	camera.lookAt(lookAt);
+	camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
+	camera.updateProjectionMatrix();
+	sun.position.copy(look).add(new THREE.Vector3(60, 140, 40)); sun.target.position.copy(look);
+}
+export let TV_SPOTS = [];

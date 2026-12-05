@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {MAPS, LANES, at, bearingOf, initWorld, loadMap as loadWorldMap, makeCar, placeCamera, repaint, tagSprite, world} from './world3d.js';
+import {MAPS, LANES, TV_SPOTS, aim, at, initWorld, loadMap as loadWorldMap, makeCar, repaint, tagSprite, world} from './world3d.js';
 
 // ---------- config (URL params) ----------
 const params = new URLSearchParams(location.search);
@@ -45,6 +45,11 @@ function boardUser(u) { return (board.users[u] ||= {points: 0, races: 0, wins: 0
 window.loadBoard = (b) => { Object.assign(board.users, b?.users || {}); Object.assign(board.bans, b?.bans || {}); };
 window.exportBoard = () => JSON.parse(JSON.stringify(board));
 const banned = (u) => !!board.bans[u];
+
+// ---------- race events for the live commentator (stream/pc.py drains them and voices the big moments) ----------
+const events = [];
+function emit(kind, data = {}) { events.push({kind, at: Date.now(), ...data}); if (events.length > 50) events.shift(); }
+window.drainEvents = () => events.splice(0);
 function flag(user, why) {
 	const b = boardUser(user);
 	b.flags++;
@@ -130,6 +135,7 @@ window.chatMessage = (user, text, bot = false, ts = null) => {
 	const tagTxt = q.kind === 'hard' ? ' ×2' : '';
 	if (first) {
 		q.solvedBy = user;
+		emit('first', {user, bot: !!m.bot, team: m.team.name, secs: Math.max(0, ms) / 1000, pts, streak: m.streak, hard: q.kind === 'hard', sum: `${q.a} + ${q.b}`});
 		director.cut(car, 3.2, 'ONBOARD · ' + car.team.name);
 		beep(880, 0.12); setTimeout(() => beep(1320, 0.2), 90);
 		$('solver').innerHTML = `⚡ ${T.first} <span style="color:${m.team.css}">${esc(user)}</span> · ${(Math.max(0, ms) / 1000).toFixed(1)}s · +${pts}${tagTxt}`;
@@ -164,6 +170,7 @@ function closeQuestions() {
 	$('qhard').textContent = `= ${state.qs[1].answer}`;
 	$('qbox').classList.remove('waiting');
 	$('qlabel').textContent = all.length ? T.correct(all.length) : T.nobody;
+	if (!all.length) emit('nobody', {sum: `${state.qs[1].a} + ${state.qs[1].b}`, answer: state.qs[1].answer});
 	$('solver').innerHTML = top; $('solver').style.opacity = top ? 1 : 0;
 	setTimeout(() => { $('solver').style.opacity = 0; if (state.phase === 'race') newQuestions(); }, 2600);
 }
@@ -175,6 +182,7 @@ function startVote() {
 	state.vote = {choices: pool, votes: {}, voters: new Set(), ends: Date.now() + VOTE_S * 1000};
 	$('vote').innerHTML = `<h3>${T.vote}</h3>` + pool.map((m, i) => `<div class="vcard" id="v-${m.id}"><b>${'ABC'[i]}</b><div class="vn">${m.name}<small>${m.city}</small></div><span class="vc">0</span><i class="vf"></i></div>`).join('') + `<p>${T.voteHint}</p>`;
 	$('vote').classList.add('show');
+	emit('vote', {choices: pool.map((m) => `${m.city} ${m.name}`)});
 	director.scenic(VOTE_S + 15);
 }
 function castVote(user, text) {
@@ -200,6 +208,7 @@ async function endVote() {
 	const top = v.choices.filter((m) => (v.votes[m.id] || 0) === max);
 	const pick = top[Math.floor(Math.random() * top.length)];
 	state.phase = 'loading';
+	emit('track', {city: pick.city, name: pick.name, votes: max});
 	$('vote').classList.remove('show');
 	$('banner').innerHTML = `${T.loading}<b>${pick.city} · ${pick.name}</b>`; $('banner').classList.add('show');
 	try { await loadWorldMap(pick); } catch (e) { console.warn('[map] load failed', e); }
@@ -221,12 +230,15 @@ function startLights() {
 	state.qs = [];
 	$('qeasy').textContent = '…'; $('qhard').textContent = '…'; $('qlabel').textContent = T.join.toUpperCase();
 	director.cut(state.cars[2], 6, 'GRID');
+	state.leader = null; state.lastLapCalled = false;
+	emit('lights', {place: placeName(), race: state.race});
 	const box = $('lights'); box.innerHTML = '<div class="light"><i></i><i></i></div>'.repeat(5); box.classList.add('show');
 	[...box.children].forEach((el, i) => setTimeout(() => { el.classList.add('on'); beep(440, 0.18); }, 700 + i * 800));
 	setTimeout(() => {
 		box.classList.remove('show'); $('go').style.display = 'block'; beep(1046, 0.4);
 		setTimeout(() => ($('go').style.display = 'none'), 900);
 		state.phase = 'race'; newQuestions();
+		emit('go');
 	}, 700 + 5 * 800 + 400 + Math.random() * 600);
 }
 function finish(winner) {
@@ -235,6 +247,8 @@ function finish(winner) {
 	const humans = [...state.members.entries()].filter(([u, m]) => !m.bot && !banned(u));
 	for (const [u, m] of humans) { if (m.points > 0) { const b = boardUser(u); b.races++; if (m.team === winner.team) b.wins++; } }
 	const raceTop = [...state.members.entries()].filter(([u, m]) => m.points > 0 && !banned(u)).sort((a, b) => b[1].points - a[1].points).slice(0, 5);
+	const mvp = raceTop.find(([u, m]) => m.team === winner.team);
+	emit('finish', {team: winner.team.name, mvp: mvp ? mvp[0] : null, mvpBot: mvp ? !!mvp[1].bot : false, humans: humans.length});
 	const allTop = Object.entries(board.users).filter(([u]) => !banned(u)).sort((a, b) => b[1].points - a[1].points).slice(0, 5);
 	const row = (u, pts, i, extra = '') => `<div class="lb"><span>${i + 1}</span><span class="nm">${esc(u)}${extra}</span><span class="ct">${pts.toLocaleString('en')}</span></div>`;
 	$('podium').innerHTML = `<div class="chk"></div><h2>${T.winner}</h2><h1 style="color:${winner.team.css}">TEAM ${winner.team.name}</h1>
@@ -283,26 +297,36 @@ function renderTower() {
 		r.querySelector('.g').innerHTML = (i === 0 ? T.leader : `+${((order[0].dist - c.dist) / speed).toFixed(1)}s`) + `<br>👥${sizes[c.team.id]} · ${c.points.toLocaleString('en')}`;
 	});
 	const lap = Math.min(LAPS, Math.floor(order[0].dist / world.L) + 1);
+	if (state.phase === 'race') {
+		// a lead change counts once the new leader is clear by a car length, so side-by-side wobble isn't called 20 times
+		if (order[0].team !== state.leader && order[0].dist - order[1].dist > 6) {
+			if (state.leader && order[0].dist > 0.1 * world.L) emit('lead', {team: order[0].team.name, from: state.leader.name, lap});
+			state.leader = order[0].team;
+		}
+		if (lap === LAPS && !state.lastLapCalled) { state.lastLapCalled = true; emit('lastlap', {team: order[0].team.name, gap: (order[0].dist - order[1].dist) / speed, second: order[1].team.name}); }
+	}
 	$('lap').innerHTML = lap === LAPS ? `<b>${T.final}</b> ${T.lap}` : `${T.lap} <b>${lap}</b>/${LAPS}`;
 }
 
-// ---------- TV director: drives the MapLibre camera ----------
+// ---------- TV director: chase / trackside / helicopter, cuts to whoever answers first ----------
 const director = {
-	mode: 'chase', target: null, until: 0, label: '', snap: true, orbit: 0, bear: 0,
-	cut(car, seconds, label) { Object.assign(this, {mode: 'chase', target: car, until: performance.now() + seconds * 1000, label}); },
-	scenic(seconds) { Object.assign(this, {mode: 'scenic', until: performance.now() + seconds * 1000, orbit: Math.random() * 360}); },
+	mode: 'chase', target: null, until: 0, label: '', snap: true, orbit: 0,
+	cut(car, seconds, label) { Object.assign(this, {mode: 'chase', target: car, until: performance.now() + seconds * 1000, label, snap: true}); },
+	scenic(seconds) { Object.assign(this, {mode: 'scenic', until: performance.now() + seconds * 1000, orbit: Math.random() * 6, snap: true}); },
 	pick(now) {
 		const order = [...state.cars].sort((a, b) => b.dist - a.dist);
 		const r = Math.random();
-		if (r < 0.4) this.cut(order[0], 7, 'LEADER · ' + order[0].team.name);
-		else if (r < 0.62) this.cut(order[1 + Math.floor(Math.random() * 3)], 6, 'BATTLE');
-		else if (r < 0.8) Object.assign(this, {mode: 'tv', target: order[0], until: now + 6000, label: 'TRACKSIDE', tvAt: order[0].dist + 60});
-		else Object.assign(this, {mode: 'heli', target: order[0], until: now + 7000, label: placeName()});
+		if (r < 0.4) this.cut(order[0], 6, 'LEADER · ' + order[0].team.name);
+		else if (r < 0.65) this.cut(order[1 + Math.floor(Math.random() * 3)], 5, 'BATTLE');
+		else if (r < 0.85) Object.assign(this, {mode: 'tv', target: order[0], until: now + 5000, label: 'TRACKSIDE', snap: true});
+		else Object.assign(this, {mode: 'heli', target: order[0], until: now + 5000, label: 'HELI CAM', snap: true});
 	},
 	update(now, dt) {
 		if (this.mode === 'scenic') {
-			this.orbit += dt * 6;
-			placeCamera(new THREE.Vector3(Math.sin(now / 9000) * 120, 0, Math.cos(now / 9000) * 120), this.orbit, 62, 16.2);
+			this.orbit += dt * 0.15;
+			const want = new THREE.Vector3(Math.cos(this.orbit) * 260, 120, Math.sin(this.orbit) * 220);
+			aim(want, new THREE.Vector3(0, 0, 0), this.snap ? 1 : 1 - Math.exp(-dt * 2), 58, dt);
+			this.snap = false;
 			$('camtag').textContent = '● ' + placeName();
 			if (now > this.until && state.phase === 'race') this.pick(now);
 			return;
@@ -310,22 +334,20 @@ const director = {
 		if (now > this.until || !this.target) this.pick(now);
 		const c = at(this.target.dist);
 		const pos = c.p.clone().addScaledVector(c.n, this.target.lane);
-		const heading = bearingOf(c.t);
-		// smooth the bearing so corners swing the camera instead of snapping it
-		let diff = ((heading - this.bear + 540) % 360) - 180;
-		this.bear += diff * Math.min(1, dt * 3);
+		let want, look;
 		if (this.mode === 'chase') {
-			const boost = this.target.burstLeft > 0;
-			placeCamera(pos.clone().addScaledVector(c.t, 6), this.bear, boost ? 74 : 70, boost ? 19.4 : 19.8);
+			want = pos.clone().addScaledVector(c.t, -11).setY(4.2);
+			look = pos.clone().addScaledVector(c.t, 12).setY(1.2);
 		} else if (this.mode === 'tv') {
-			const spot = at(this.tvAt);
-			const side = spot.p.clone().addScaledVector(spot.n, 22);
-			const look = pos.clone().sub(side);
-			placeCamera(pos, bearingOf(look), 72, 19.2);
+			want = TV_SPOTS.reduce((x, y) => (x.distanceTo(pos) < y.distanceTo(pos) ? x : y)).clone();
+			look = pos.clone().setY(0.8);
 		} else {
-			this.bear += dt * 4;
-			placeCamera(pos, this.bear, 55, 17.2);
+			want = pos.clone().addScaledVector(c.t, -30).addScaledVector(c.n, 18).setY(46);
+			look = pos.clone().addScaledVector(c.t, 20);
 		}
+		const k = this.snap ? 1 : 1 - Math.exp(-dt * (this.mode === 'tv' ? 20 : 6));
+		aim(want, look, k, this.target.burstLeft > 0 && this.mode === 'chase' ? 74 : 62, dt);
+		this.snap = false;
 		$('camtag').textContent = '● ' + this.label;
 	},
 };
