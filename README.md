@@ -15,3 +15,8 @@ Map data © OpenStreetMap contributors (ODbL), tiles by OpenFreeMap. Music: Kenn
 
 `PLAKA-SAVASI.bat`: TikTok LIVE Studio için 81 ilin yarıştığı canlı oyun. İzleyici yoruma plakasını yazar; yorum, beğeni, takip, paylaşım ve hediyeler şehrine puan getirir.
 Harita verisi: [geoBoundaries](https://www.geoboundaries.org/) TUR ADM1, CC BY 4.0.
+
+## Bilye Yarışı
+
+`BILYE-YARISI.bat`: TikTok LIVE için bilye yarışı. Yorum yazan her izleyicinin profil fotoğraflı bilyesi piste düşer; beğeni hızlandırır, takip altın yapar, hediye bilyeyi dev yapar.
+Fizik: [Matter.js](https://brm.io/matter-js/) 0.20 (MIT). Pist kuralları [brepre109/marble-machine](https://github.com/brepre109/marble-machine) (MIT) projesinin test notlarından alındı.
