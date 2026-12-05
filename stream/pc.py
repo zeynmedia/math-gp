@@ -140,6 +140,30 @@ def display_origin():
         return 0, 0
 
 
+def shape_window(pid, w=576, h=1040):
+    """Chrome keeps the profile's last window size and ignores --window-size, so set the 9:16 frame by hand."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32, found = ctypes.windll.user32, []
+        cb = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+        def each(hwnd, _):
+            p = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+            if p.value == pid and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return True
+
+        user32.EnumWindows(cb(each), 0)
+        for hwnd in found:
+            user32.ShowWindow(hwnd, 9)
+            user32.MoveWindow(hwnd, 0, 0, w, h, True)
+    except Exception as e:
+        log("pencere boyutlanamadı:", e)
+
+
 def start_chrome():
     chrome = find_chrome()
     profile = ROOT / ".chrome-profile"
@@ -303,6 +327,9 @@ def main():
         KEYFILE.write_text(key)
     serve_web()
     chrome, page = start_chrome()
+    if WINDOW:
+        time.sleep(1.5)
+        shape_window(chrome.pid)
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
     query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4" if GPU or WINDOW else "latency=4")
