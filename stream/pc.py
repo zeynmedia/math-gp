@@ -232,7 +232,7 @@ def tiktok_reader(out: queue.Queue):
                 out.put((f"{name} ·tt", ev.comment or "", None))
 
             log("TikTok yorumlarına bağlanılıyor:", user)
-            client.run()
+            client.run(fetch_live_check=False)  # its live check reports live rooms as offline
         except Exception as e:  # not live yet, sign server busy, network
             log("TikTok sohbet bekleniyor:", type(e).__name__, str(e)[:80])
         time.sleep(30)
@@ -336,7 +336,7 @@ def main():
         shape_window(chrome.pid)
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
-    query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4" if GPU or WINDOW else "latency=4")
+    query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4&bots=0" if WINDOW else "quality=high&latency=4" if GPU else "latency=4")
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/index.html?music=0&{query}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):
