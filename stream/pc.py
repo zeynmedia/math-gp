@@ -40,7 +40,10 @@ TIKTOK_USER_FILE = Path(__file__).with_name("tiktok_user.txt")
 PORT, DEBUG_PORT, VOICE_PORT, SPEAKER_PORT = 8765, 9333, 8766, 8767
 # MGP_SPEAKERS=1: the stream's own sound (music + commentary) also plays on this PC's speakers, so an app that captures
 # the screen and system audio (TikTok LIVE Studio) carries it. Uses ffplay, which ships with ffmpeg.
-SPEAKERS = os.environ.get("MGP_SPEAKERS") == "1"
+# MGP_MODE=window: the game in a normal Chrome window on this PC for TikTok LIVE Studio to capture; no YouTube output,
+# ffmpeg only mixes music + commentary for the speakers.
+WINDOW = os.environ.get("MGP_MODE") == "window"
+SPEAKERS = os.environ.get("MGP_SPEAKERS") == "1" or WINDOW
 FPS = int(os.environ.get("MGP_FPS") or 30)
 OUT_H = 1920 if os.environ.get("MGP_OUT") == "1080" else 1280
 OUT_W = OUT_H * 9 // 16
@@ -142,12 +145,14 @@ def start_chrome():
     if GPU:
         x, y = display_origin()
         mode = ["--kiosk", f"--window-position={x},{y}", "--window-size=1080,1920", "--start-fullscreen", "--disable-session-crashed-bubble", "--noerrdialogs"]
+    elif WINDOW:  # 9:16 window on the left of a 1080p screen, no browser bars; LIVE Studio captures it
+        mode = ["--app=about:blank", "--window-position=0,0", "--window-size=576,1024", "--disable-session-crashed-bubble", "--noerrdialogs"]
     else:
         mode = ["--headless=new", "--window-size=720,1280", "--mute-audio"]
     args = [chrome, *mode, f"--remote-debugging-port={DEBUG_PORT}", f"--user-data-dir={profile}",
             "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--ignore-gpu-blocklist", "--enable-gpu-rasterization",
-            "about:blank"]
+            *([] if WINDOW else ["about:blank"])]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(100):
         try:
@@ -230,6 +235,16 @@ def start_ffmpeg(key, enc, voice=False):
     else:
         video_in = ["-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "-"]
         vf = ["-vf", f"scale={OUT_W}:{OUT_H},format=yuv420p"]
+    if WINDOW:  # sound only: music (+ commentary) to the speakers
+        voice_in = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"tcp://127.0.0.1:{VOICE_PORT}?listen=1"] if voice else []
+        mix = ("[0:a]volume=0.35,aresample=44100,aformat=channel_layouts=stereo[m];"
+               "[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.6,asplit[v1][v2];"
+               "[m][v1]sidechaincompress=threshold=0.015:ratio=10:attack=15:release=450[md];"
+               "[md][v2]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]") if voice else "[0:a]volume=0.35[a]"
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-f", "concat", "-safe", "0", "-i", str(lst), *voice_in,
+               "-filter_complex", mix, "-map", "[a]", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
+               "-f", "mpegts", f"udp://127.0.0.1:{SPEAKER_PORT}?pkt_size=1316"]
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
     if voice:  # commentary arrives as raw PCM on a local port; the music ducks under it
         audio_in = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"tcp://127.0.0.1:{VOICE_PORT}?listen=1"]
         audio = ["-filter_complex",
@@ -277,12 +292,12 @@ def main():
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg bulunamadı")
     key = os.environ.get("MGP_KEY") or (KEYFILE.read_text().strip() if KEYFILE.exists() else "")
-    if not key:
+    if not key and not WINDOW:
         key = input("YouTube stream key: ").strip()
         KEYFILE.write_text(key)
     serve_web()
     chrome, page = start_chrome()
-    if not GPU:
+    if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
     query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4" if GPU else "latency=4")
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/index.html?music=0&{query}"})
@@ -293,11 +308,12 @@ def main():
     if BOARD.exists():
         page.eval(f"window.loadBoard({BOARD.read_text(encoding='utf-8')})")
     # capture at the stream size: encoding full-size JPEGs is what limits the frame rate
-    if not GPU:
+    if not GPU and not WINDOW:
         page.send("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": OUT_W, "maxHeight": OUT_H, "everyNthFrame": 1})
 
     msgs: queue.Queue = queue.Queue()
-    threading.Thread(target=chat_reader, args=(msgs,), daemon=True).start()
+    if not WINDOW or os.environ.get("MGP_CHANNEL"):  # the TikTok window plays with TikTok comments only
+        threading.Thread(target=chat_reader, args=(msgs,), daemon=True).start()
     threading.Thread(target=tiktok_reader, args=(msgs,), daemon=True).start()
     spiker = Commentator(log)
     enc = encoder_args()
@@ -317,7 +333,7 @@ def main():
         return proc
 
     ff = launch()
-    log(f"yayın başladı → YouTube{' + TikTok' if tiktok_url() else ''}{' + hoparlör' if SPEAKERS else ''} ({OUT_W}x{OUT_H} @ {FPS}fps). Kapatmak için Ctrl+C")
+    log("oyun penceresi açık → TikTok LIVE Studio'da bu pencereyi yakala; ses hoparlörden" if WINDOW else f"yayın başladı → YouTube{' + TikTok' if tiktok_url() else ''}{' + hoparlör' if SPEAKERS else ''} ({OUT_W}x{OUT_H} @ {FPS}fps). Kapatmak için Ctrl+C")
     next_events = time.time()
 
     next_frame, next_report, next_save, fed, sent = time.time(), time.time() + 10, time.time() + 600, 0, 0
@@ -330,7 +346,7 @@ def main():
                 log("ffmpeg durdu, yeniden bağlanıyor")
                 time.sleep(3)
                 ff = launch()
-            if not GPU and now >= next_frame and page.frame:
+            if not GPU and not WINDOW and now >= next_frame and page.frame:
                 try:
                     ff.stdin.write(page.frame)
                     sent += 1
