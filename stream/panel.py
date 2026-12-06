@@ -169,10 +169,23 @@ def on_list(im):
     return similar(ahash(im.crop((230, 110, 850, 200))), ahash(ref), 8)
 
 
+def refresh_list():
+    """On the "Yeni takipçiler" screen: pull down to refresh, so viewers see the list update and find themselves."""
+    try:
+        if not on_list(screen()):
+            return False
+    except Exception:
+        return False
+    adb("input", "swipe", "540", "520", "540", "1500", "350")
+    time.sleep(1.1)
+    return True
+
+
 def auto_loop():
     """Auto mode from the LIVE's own follow events (nothing is skipped): gifters over the limit first, then followers
     in the order they followed. Each profile opens by username, is looked at (scroll down/up), then back -- which
     returns to the screen the phone was on (the "Yeni takipçiler" list)."""
+    next_idle_refresh = 0
     while True:
         time.sleep(0.5)
         if not auto["on"]:
@@ -188,14 +201,18 @@ def auto_loop():
                     pick["seen"] = True
             if not pick:
                 auto["current"] = ""
+                if time.time() >= next_idle_refresh:  # nobody waiting: refresh the list now and then
+                    refresh_list()
+                    next_idle_refresh = time.time() + 5
                 continue
             auto["current"] = pick["id"]
             log("inceleniyor:", pick["id"])
             open_profile(pick["id"])
             time.sleep(0.8)
             review(auto["secs"])
-            adb("input", "keyevent", "4")  # close it so profiles don't pile up
-            time.sleep(0.3)
+            adb("input", "keyevent", "4")  # back to the "Yeni takipçiler" list
+            time.sleep(0.5)
+            refresh_list()
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)
