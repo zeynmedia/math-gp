@@ -12,7 +12,7 @@ const ROUND_S = Number(params.get('round') || 420), RESULT_S = 10;
 // the game ends when one cell gets this big (or holds most of the arena, or time runs out): it turns into a black hole
 // a cell this big covers the whole arena (radius ~ 45% of it): then it turns into a black hole and collapses
 const HOLE_MASS = Number(params.get('hole') || 21000), HOLE_MS = 8000, COLLAPSE_MS = 1400;
-const START_MASS = 45, MAX_MASS = 26000, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20;
+const START_MASS = 45, MAX_MASS = 26000, PELLETS = 900, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20;
 const HOST = (params.get('host') || 'evora.gp').replace(/^@/, '');   // the streamer's own cell is always in the arena
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
@@ -109,14 +109,14 @@ window.ttEvent = (e) => {
 		// every comment shows on screen: the text in a bubble over your cell, a big "+120", and a combo for
 		// commenting again within 4 s (x2 ... x5), so each one visibly counts
 		p.combo = now - (p.comboAt || 0) < 4000 ? Math.min(5, (p.combo || 1) + 1) : 1; p.comboAt = now;
-		const add = 60 * p.combo;
+		const add = 30 * p.combo;
 		grow(p, add); bumpCam(p); p.pulseAt = now;
 		const txt = String(e.text || '').trim();
 		if (txt) p.bubble = {text: txt.length > 22 ? txt.slice(0, 21) + '…' : txt, until: now + 2600};
 		popText(p, `+${score(add)}`, p.combo > 1 ? `KOMBO x${p.combo} 🔥` : '', p.combo > 1 ? '#ffc400' : '#3dff3d');
 	}
 	else if (e.type === 'share') { grow(p, 250); bumpCam(p); p.pulseAt = now; popText(p, `+${score(250)}`, 'PAYLAŞTI 🔗', '#3ea8ff'); }
-	else if (e.type === 'like') { const add = Math.min(200, 15 + (e.count || 1) * 10); grow(p, add); bumpCam(p); p.pulseAt = now; popText(p, `+${score(add)} ❤️`, '', '#ff4d6d'); }
+	else if (e.type === 'like') { const add = Math.min(90, 6 + (e.count || 1) * 4); grow(p, add); bumpCam(p); p.pulseAt = now; popText(p, `+${score(add)} ❤️`, '', '#ff4d6d'); }
 	else if (e.type === 'follow') {
 		p.gold = true; grow(p, 300);
 		spotlight(name, 'TAKİP ETTİ!', '+3000 · ALTIN hücre 🥇');
@@ -277,7 +277,7 @@ function update(dt, now) {
 			const sp = speedOf(c.mass) * Math.min(1, d / 80);
 			if (d > 1) { c.x += (dx / d) * sp * dt; c.y += (dy / d) * sp * dt; }
 			c.x += c.vx * dt; c.y += c.vy * dt; const f = Math.pow(0.004, dt); c.vx *= f; c.vy *= f;
-			if (c.mass > 300) c.mass -= c.mass * 0.002 * dt;
+			if (c.mass > 300) c.mass -= c.mass * 0.006 * dt;   // big cells melt faster: the round lasts longer
 			c.r += (radius(c.mass) - c.r) * Math.min(1, dt * 12);
 			c.x = clamp(c.x, 0, WORLD); c.y = clamp(c.y, 0, WORLD);
 		}
@@ -334,7 +334,7 @@ function update(dt, now) {
 		for (const c of all) {
 			if (c.mass <= v.mass * 1.3 || c.mass <= 0) continue;
 			if (Math.hypot(c.x - v.x, c.y - v.y) < c.r - v.r * 0.4) {
-				c.mass += v.mass;
+				c.mass += v.mass * 0.5;
 				const room = MAX_PIECES - c.p.cells.length, n = Math.min(room, Math.max(2, Math.floor(c.mass / 60)), 15);
 				if (n >= 1) {
 					const each = c.mass / (n + 1); c.mass = each;
