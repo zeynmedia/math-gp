@@ -64,7 +64,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const initials = (n) => (String(n).replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') || '?').toUpperCase();
 const av = (p) => p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<div class="av">${esc(initials(p.name || p.id))}</div>`;
-const num = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' Mn' : n >= 1e3 ? (n / 1e3).toFixed(1).replace('.0', '') + ' B' : String(n);
+const num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' Mn' : n >= 1e3 ? (n / 1e3).toFixed(1).replace('.0', '') + ' B' : String(n)).replace('.', ',');
 let shownTop = null, shownBottom = null;
 function card(p, secs, waiting) {
 	const stats = (p.followers || p.following) ? `<div class="stats"><div><b>${num(p.followers || 0)}</b><span>Takipçi</span></div><div><b>${num(p.following || 0)}</b><span>Takip</span></div></div>` : '';
