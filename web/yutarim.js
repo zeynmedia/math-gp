@@ -9,7 +9,7 @@
 const params = new URLSearchParams(location.search);
 const WORLD = 3200, VW = 1080, VH = 1920, CX = 540, CY = 1080;
 const ROUND_S = Number(params.get('round') || 600), RESULT_S = 10;
-const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 24, VIRUS_MASS = 100, MAX_PIECES = 20, BOTS_MIN = 10;
+const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20, BOTS_MIN = 10;
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
@@ -78,6 +78,7 @@ window.ttEvent = (e) => {
 		feed(name, p.ever ? 'geri döndü! 🔁' : 'arenaya girdi! 🟢'); p.ever = true;
 		emit('ag_join', {user: name});
 		balanceBots();
+		camOn(p, 4500);
 	}
 	if (e.type === 'comment') { grow(p, 12); bumpCam(p); }
 	else if (e.type === 'share') { grow(p, 60); bumpCam(p); }
@@ -97,7 +98,7 @@ window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
 // every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
-function bumpCam(p) { const now = Date.now(); if (p.alive && camP !== p && now - camSince > 2500) { camOn(p, 3500); } }
+function bumpCam(p) { const now = Date.now(); if (p.alive && camA.p !== p && camB.p !== p && now - Math.min(camA.since, camB.since) > 1500) camOn(p, 3500); }
 function grow(p, m) { const c = biggest(p); if (c) c.mass = Math.min(MAX_MASS, c.mass + m); }
 function mergeDelay(mass) { return 5000 + mass * 0.6; }   // fast merges keep it frantic
 function splitCell(c, dx, dy, power = 1500) {
@@ -256,38 +257,52 @@ function update(dt, now) {
 function died(victim, eater) {
 	victim.alive = false; victim.cells = [];
 	if (!victim.bot || !eater.bot) { eatFeed(eater.name, victim.name); emit('ag_eat', {eater: eater.name, eaten: victim.name, eaterBot: eater.bot, eatenBot: victim.bot}); }
-	if (!victim.bot) camOn(eater, 3500);
+	if (!eater.bot) camOn(eater, 3500, 1); else if (!victim.bot) camOn(eater, 3000);
 	if (victim.bot) setTimeout(balanceBots, 3000);
 }
 
-// ---------------------------------------------------------------- camera
-const cam = {x: WORLD / 2, y: WORLD / 2, z: 0.5};
-let camP = null, camUntil = 0, camSince = 0;
-function camOn(p, ms) { if (p?.alive) { if (camP !== p) camSince = Date.now(); camP = p; camUntil = Date.now() + ms; } }
-function chooseCam(now) {
-	if (camP?.alive && now < camUntil) return;
-	const alive = [...players.values()].filter((p) => p.alive);
+// ---------------------------------------------------------------- cameras
+// Two cameras. Normally the screen is split side by side so two viewers are on screen at once; a big moment
+// (someone eaten, a follow, a gift) takes the whole screen for a few seconds. Joiners, commenters and likers are
+// put on a camera right away, so everyone sees themselves.
+const mkCam = () => ({x: WORLD / 2, y: WORLD / 2, z: 0.5, p: null, until: 0, since: 0});
+const camA = mkCam(), camB = mkCam();
+let mode = 'split', singleUntil = 0, singlePri = 0, singleSince = 0;
+function setCam(c, p, ms) { const now = Date.now(); if (c.p !== p) { c.since = now; if (!c.p) { const k = centre(p); if (k) { c.x = k.x; c.y = k.y; } } } c.p = p; c.until = now + ms; }
+// big: 0 = normal, 1 = an eat, 2 = a follow or gift (a gift is never cut off by an eat)
+function camOn(p, ms, big = 0) {
+	if (!p?.alive) return;
+	const now = Date.now();
+	if (big && mode === 'single' && now < singleUntil && (big < singlePri || now - singleSince < 2500)) big = 0;
+	if (big) { mode = 'single'; singleUntil = now + ms; singlePri = big; singleSince = now; if (camB.p === p) [camA.p, camB.p] = [camB.p, camA.p]; setCam(camA, p, ms); return; }
+	if (camA.p === p) { camA.until = Math.max(camA.until, now + ms); return; }
+	if (camB.p === p) { camB.until = Math.max(camB.until, now + ms); return; }
+	// during a big moment camA is busy: queue the viewer on camB, shown as soon as the split returns
+	const c = mode === 'single' ? camB : camA.since <= camB.since ? camA : camB;
+	setCam(c, p, ms);
+}
+function pickFor(c, other, now) {
+	const alive = [...players.values()].filter((p) => p.alive && p !== other.p);
 	const humans = alive.filter((p) => !p.bot);
-	const fresh = humans.filter((p) => now - p.bornAt < 5000).sort((a, b) => b.bornAt - a.bornAt)[0];
-	if (fresh && camP !== fresh) return camOn(fresh, 4500);
-	const pool = humans.length ? humans : alive;
-	const hunter = pool.filter((p) => now - p.ateAt < 2000).sort((a, b) => massOf(b) - massOf(a))[0];
-	if (hunter) return camOn(hunter, 4000);
-	// otherwise rotate through humans (everyone gets screen time), falling back to the leader
-	if (humans.length) { humans.sort((a, b) => (a.camAt || 0) - (b.camAt || 0)); const p = humans[0]; p.camAt = now; return camOn(p, 5000); }
-	// nobody watching: tour the arena, biggest fights first
+	const hunter = humans.filter((p) => now - p.ateAt < 2000).sort((a, b) => massOf(b) - massOf(a))[0];
+	if (hunter) return setCam(c, hunter, 4000);
+	if (humans.length) { humans.sort((a, b) => (a.camAt || 0) - (b.camAt || 0)); const p = humans[0]; p.camAt = now; return setCam(c, p, 5000); }
 	const pick = alive.sort((a, b) => massOf(b) - massOf(a))[Math.floor(Math.random() * Math.min(4, alive.length))];
-	if (pick) return camOn(pick, 5000);
-	camOn(alive.sort((a, b) => massOf(b) - massOf(a))[0], 7000);
+	if (pick) setCam(c, pick, 5000);
+}
+function moveCam(c, dt, zoomMul) {
+	if (!c.p?.alive) return;
+	const k = centre(c.p); if (!k) return;
+	let maxD = 0; for (const q of c.p.cells) maxD = Math.max(maxD, Math.hypot(q.x - k.x, q.y - k.y) + q.r);
+	const z = clamp((260 * zoomMul) / Math.pow(Math.max(40, maxD), 0.8), 0.12, 1.0);
+	const f = Math.min(1, dt * 3);
+	c.x += (k.x - c.x) * f; c.y += (k.y - c.y) * f; c.z += (z - c.z) * Math.min(1, dt * 1.5);
 }
 function updateCam(dt, now) {
-	chooseCam(now);
-	if (!camP?.alive) return;
-	const c = centre(camP); if (!c) return;
-	let maxD = 0; for (const k of camP.cells) maxD = Math.max(maxD, Math.hypot(k.x - c.x, k.y - c.y) + k.r);
-	const z = clamp(260 / Math.pow(Math.max(40, maxD), 0.8), 0.14, 1.0);
-	const f = Math.min(1, dt * 3);
-	cam.x += (c.x - cam.x) * f; cam.y += (c.y - cam.y) * f; cam.z += (z - cam.z) * Math.min(1, dt * 1.5);
+	if (mode === 'single' && (now > singleUntil || !camA.p?.alive)) mode = 'split';
+	for (const [c, o] of [[camA, camB], [camB, camA]]) if (!c.p?.alive || now > c.until) pickFor(c, o, now);
+	moveCam(camA, dt, mode === 'single' ? 1 : 0.72);
+	moveCam(camB, dt, 0.72);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -309,7 +324,7 @@ function spotlight(name, title, sub) {
 	s.innerHTML = `${avHtml(name)}<h2>${esc(name.slice(0, 20))}<br>${title}</h2><p>${sub}</p>`;
 	s.classList.remove('show'); void s.offsetWidth; s.classList.add('show');
 	clearTimeout(spotTimer); spotTimer = setTimeout(() => s.classList.remove('show'), 3500);
-	camOn(players.get(name), 5000);
+	camOn(players.get(name), 5000, 2);
 }
 let lastBoard = '', lastCam = '';
 function hud() {
@@ -319,8 +334,13 @@ function hud() {
 	if (html !== lastBoard) { $('board').innerHTML = html; lastBoard = html; }
 	const k = top[0];
 	if (k && k.name !== leaderName) { if (!k.bot && massOf(k) > 300) emit('ag_king', {user: k.name}); leaderName = k.name; }
-	const ch = camP ? `${avHtml(camP.name)}<div><small>📷 KAMERA</small><b>${esc(camP.name.slice(0, 18))}</b></div>` : '';
-	if (ch !== lastCam) { $('cam').innerHTML = ch; lastCam = ch; }
+	const pill = (c) => (c.p ? `${avHtml(c.p.name)}<div><b>${esc(c.p.name.slice(0, 14))}</b><small>${score(massOf(c.p))}</small></div>` : '');
+	const ch = mode + pill(camA) + '|' + pill(camB);
+	if (ch !== lastCam) {
+		lastCam = ch;
+		$('cam').innerHTML = pill(camA); $('cam2').innerHTML = mode === 'split' ? pill(camB) : '';
+		$('cam').classList.toggle('wide', mode === 'single'); $('cam2').style.display = mode === 'split' && camB.p ? '' : 'none';
+	}
 	const left = Math.max(0, Math.ceil((roundEnds - Date.now()) / 1000));
 	$('timer').innerHTML = `<b>ARENA [${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}]</b>${lastWinnerLine ? `<span>${lastWinnerLine}</span>` : ''}`;
 }
@@ -361,22 +381,22 @@ function drawVirus(v) {
 	const n = Math.max(20, Math.round(v.r / 3));
 	ctx.beginPath();
 	for (let i = 0; i <= n * 2; i++) { const a = v.rot + (i / (n * 2)) * TAU, rr = i % 2 ? v.r : v.r * 1.08; ctx.lineTo(v.x + Math.cos(a) * rr, v.y + Math.sin(a) * rr); }
-	ctx.closePath(); ctx.fillStyle = '#33ff33'; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 4 / cam.z; ctx.strokeStyle = '#22bb22'; ctx.stroke();
+	ctx.closePath(); ctx.fillStyle = '#33ff33'; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 4 / curZ; ctx.strokeStyle = '#22bb22'; ctx.stroke();
 }
 function drawCell(c, t) {
 	const p = c.p, {x, y, r} = c;
-	const n = clamp(Math.round(r * cam.z * 0.8), 24, 120), amp = Math.min(r * 0.012, 3);
+	const n = clamp(Math.round(r * curZ * 0.8), 24, 120), amp = Math.min(r * 0.012, 3);
 	ctx.beginPath();
 	for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, rr = r + (Math.sin(a * 7 + t * 0.005 + x * 0.01) + Math.sin(a * 11 - t * 0.003)) * amp * 0.5; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
 	ctx.closePath();
 	ctx.fillStyle = p.color; ctx.fill();
 	if (p.img?.complete && p.img.naturalWidth) { ctx.save(); ctx.clip(); ctx.drawImage(p.img, x - r, y - r, 2 * r, 2 * r); ctx.restore(); }
 	const photo = p.img?.complete && p.img.naturalWidth;
-	ctx.lineWidth = p.gold ? Math.max(5 / cam.z, r * 0.06) : photo ? Math.max(2.5 / cam.z, r * 0.025) : Math.max(4 / cam.z, r * 0.07);
+	ctx.lineWidth = p.gold ? Math.max(5 / curZ, r * 0.06) : photo ? Math.max(2.5 / curZ, r * 0.025) : Math.max(4 / curZ, r * 0.07);
 	ctx.strokeStyle = p.gold ? '#ffc400' : photo ? '#fff' : shade(p.color); ctx.stroke();
-	const sr = r * cam.z;
+	const sr = r * curZ;
 	if (sr > 14) {
-		const fs = clamp(r * 0.32, 12 / cam.z, 400);
+		const fs = clamp(r * 0.32, 12 / curZ, 400);
 		ctx.font = `900 ${fs}px Montserrat`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 		ctx.lineWidth = fs * 0.16; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
 		const label = (p.name === leaderName && c === biggest(p) ? '👑 ' : '') + p.name.slice(0, 14);
@@ -384,23 +404,34 @@ function drawCell(c, t) {
 		if (sr > 34) { ctx.font = `800 ${fs * 0.55}px Montserrat`; const m = score(c.mass); ctx.strokeText(m, x, y + fs * 0.85); ctx.fillText(m, x, y + fs * 0.85); }
 	}
 }
+let curZ = 0.5;
+function drawView(c, vx, vw, t) {
+	const cx = vx + vw / 2, cy = 1050;
+	curZ = c.z;
+	ctx.save();
+	ctx.beginPath(); ctx.rect(vx, 0, vw, VH); ctx.clip();
+	ctx.setTransform(c.z, 0, 0, c.z, cx - c.x * c.z, cy - c.y * c.z);
+	const x0 = c.x - (cx - vx) / c.z, x1 = c.x + (vx + vw - cx) / c.z, y0 = c.y - cy / c.z, y1 = c.y + (VH - cy) / c.z;
+	const inView = (x, y, r) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
+	ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 6 / c.z; ctx.strokeRect(0, 0, WORLD, WORLD);
+	for (const pl of pellets) if (inView(pl.x, pl.y, pl.r)) { ctx.fillStyle = pl.c; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.r, 0, TAU); ctx.fill(); }
+	for (const b of blobs) if (inView(b.x, b.y, 40)) { ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, radius(b.mass), 0, TAU); ctx.fill(); }
+	const cells = [];
+	for (const p of players.values()) if (p.alive) for (const k of p.cells) if (inView(k.x, k.y, k.r)) cells.push(k);
+	cells.sort((a, b) => a.mass - b.mass);
+	for (const k of cells) if (k.mass <= VIRUS_MASS * 1.3) drawCell(k, t);
+	for (const v of viruses) if (inView(v.x, v.y, v.r * 1.1)) drawVirus(v);
+	for (const k of cells) if (k.mass > VIRUS_MASS * 1.3) drawCell(k, t);
+	ctx.restore();
+}
 function draw(t) {
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
-	ctx.setTransform(cam.z, 0, 0, cam.z, CX - cam.x * cam.z, CY - cam.y * cam.z);
-	const x0 = cam.x - CX / cam.z, x1 = cam.x + (VW - CX) / cam.z, y0 = cam.y - CY / cam.z, y1 = cam.y + (VH - CY) / cam.z;
-	const inView = (x, y, r) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
-	// plain black floor; a faint border marks the arena edge
-	ctx.fillStyle = '#000'; ctx.fillRect(0, 0, WORLD, WORLD);
-	ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 6 / cam.z; ctx.strokeRect(0, 0, WORLD, WORLD);
-	for (const pl of pellets) if (inView(pl.x, pl.y, pl.r)) { ctx.fillStyle = pl.c; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.r, 0, TAU); ctx.fill(); }
-	for (const b of blobs) if (inView(b.x, b.y, 40)) { ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, radius(b.mass), 0, TAU); ctx.fill(); ctx.strokeStyle = shade(b.c); ctx.lineWidth = 4; ctx.stroke(); }
-	const cells = [];
-	for (const p of players.values()) if (p.alive) for (const c of p.cells) if (inView(c.x, c.y, c.r)) cells.push(c);
-	cells.sort((a, b) => a.mass - b.mass);
-	for (const c of cells) if (c.mass <= VIRUS_MASS * 1.3) drawCell(c, t);
-	for (const v of viruses) if (inView(v.x, v.y, v.r * 1.1)) drawVirus(v);
-	for (const c of cells) if (c.mass > VIRUS_MASS * 1.3) drawCell(c, t);
+	if (mode === 'single' || !camB.p) drawView(camA, 0, VW, t);
+	else {
+		drawView(camA, 0, VW / 2, t); drawView(camB, VW / 2, VW / 2, t);
+		ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(VW / 2 - 3, 0, 6, VH);
+	}
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 function confetti() {
@@ -434,7 +465,7 @@ setInterval(() => { if (phase === 'play' && Date.now() >= roundEnds) endRound();
 setInterval(() => { if (phase === 'play') emit('ag_cta'); }, 45000);
 requestAnimationFrame(frame);
 emit('ag_round', {n: round});
-window.agState = () => ({phase, cam: camP?.name, alive: [...players.values()].filter((p) => p.alive).map((p) => [p.name, Math.round(massOf(p)), p.cells.length])});
+window.agState = () => ({phase, mode, cam: [camA.p?.name, camB.p?.name], alive: [...players.values()].filter((p) => p.alive).map((p) => [p.name, Math.round(massOf(p)), p.cells.length])});
 window.gameReady = true;
 
 // ?demo=1: fake viewers for local screenshots only (never on the live stream)

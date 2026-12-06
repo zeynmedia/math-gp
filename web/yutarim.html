@@ -23,17 +23,19 @@
 	#board .last { font: 900 26px 'Montserrat'; color: var(--gold); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.b { font: 800 26px/1.45 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.b.top { color: #ff3b3b; }
-	/* who the camera is on */
-	#cam { position: absolute; top: 440px; left: 20px; display: flex; align-items: center; gap: 14px; padding: 8px 22px 8px 8px; background: rgba(0,0,0,.55); border-radius: 60px; z-index: 4; max-width: 620px; }
-	#cam .av { width: 92px; height: 92px; border: 5px solid var(--gold); font-size: 40px; }
-	#cam small { display: block; font: 800 20px 'Montserrat'; color: var(--gold); letter-spacing: 2px; }
-	#cam b { display: block; font: 900 36px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 440px; }
+	/* who each camera is on: bottom of each half, above TikTok's comment area */
+	.cam { position: absolute; top: 1210px; display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 8px; background: rgba(0,0,0,.6); border-radius: 60px; z-index: 4; max-width: 500px; }
+	#cam { left: 16px; } #cam2 { left: 556px; }
+	#cam.wide { left: 50%; transform: translateX(-50%); }
+	.cam .av { width: 84px; height: 84px; border: 5px solid var(--gold); font-size: 36px; }
+	.cam b { display: block; font: 900 32px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 330px; }
+	.cam small { display: block; font: 900 24px 'Montserrat'; color: var(--gold); }
 	#timer { position: absolute; top: 340px; left: 0; right: 0; text-align: center; z-index: 4; pointer-events: none; }
 	#timer b { display: inline-block; padding: 2px 14px; background: rgba(255,255,255,.85); color: #1a1aff; font: 900 38px 'Montserrat'; }
 	#timer span { display: block; margin-top: 6px; font: 900 28px 'Montserrat'; color: #3dff3d; text-shadow: 0 2px 0 #000; }
 
 	/* "X ate Y" */
-	#feed { position: absolute; top: 880px; left: 30px; right: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
+	#feed { position: absolute; top: 850px; left: 30px; right: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
 	.f { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 8px; background: rgba(255,255,255,.95); color: var(--ink); border-radius: 50px; font: 900 32px 'Montserrat'; animation: bump .35s cubic-bezier(.2,1.6,.4,1); transition: opacity .4s; white-space: nowrap; }
 	.f .av { width: 66px; height: 66px; font-size: 28px; }
 	.f.eat { background: #e5484d; color: #fff; }
@@ -62,7 +64,8 @@
 	<canvas id="cv" width="1080" height="1920"></canvas>
 	<div id="top"><b>YORUM YAZ, HÜCREN BÜYÜSÜN</b><span id="status">💬 yorum · ❤️ beğeni = BÜYÜ &nbsp; ➕ takip +300 &nbsp; 🌹 = DEV</span></div>
 	<div id="board"></div>
-	<div id="cam"></div>
+	<div id="cam" class="cam"></div>
+	<div id="cam2" class="cam"></div>
 	<div id="timer"></div>
 	<div id="feed"></div>
 	<div id="spot"></div>
