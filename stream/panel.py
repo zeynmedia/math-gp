@@ -362,13 +362,14 @@ def pool_now():  # everyone who followed and hasn't been looked at, in the order
 
 
 def show(pick, waiting):
+    secs = auto["secs"] + (3 if pick.get("coins", 0) >= GIFT_MIN else 0)  # gifters get 3 s more
     auto["current"] = pick["id"]
     auto["card"] = dict(pick, waiting=waiting)
     log("kart:", pick["id"])
     if auto["phone"]:
         open_profile(pick["id"])
         time.sleep(0.8)
-        review(auto["secs"])
+        review(secs)
         for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
             adb("input", "keyevent", "4")
             time.sleep(0.9)
@@ -377,7 +378,7 @@ def show(pick, waiting):
         auto["current"] = ""
         time.sleep(0.4)
     else:
-        time.sleep(auto["secs"])
+        time.sleep(secs)
 
 
 def auto_loop():
