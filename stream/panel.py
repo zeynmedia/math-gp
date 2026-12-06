@@ -459,6 +459,16 @@ class H(BaseHTTPRequestHandler):
                 auto["secs"] = max(3, min(60, int(secs)))
             log("otomatik:", auto["on"], auto["secs"], "sn")
             return self.send(200, "ok", "text/plain")
+        if u.path == "/reset":  # empty the line: everyone so far counts as looked at
+            with lock:
+                for p in people.values():
+                    p["seen"] = True
+                    p.pop("winner_at", None)
+                auto["card"] = None
+                auto["current"] = ""
+                auto["queue"] = 0
+            log("sıra sıfırlandı")
+            return self.send(200, "ok", "text/plain")
         if u.path == "/unseen":
             with lock:
                 if uid in people:
