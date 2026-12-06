@@ -8,7 +8,9 @@
 // Events come from stream/pc.py through window.ttEvent; window.chatMessage keeps YouTube chat working.
 const params = new URLSearchParams(location.search);
 const WORLD = 3200, VW = 1080, VH = 1920, CX = 540, CY = 1080;
-const ROUND_S = Number(params.get('round') || 600), RESULT_S = 10;
+const ROUND_S = Number(params.get('round') || 420), RESULT_S = 10;
+// the game ends when one cell gets this big (or holds most of the arena, or time runs out): it turns into a black hole
+const HOLE_MASS = Number(params.get('hole') || 6000), HOLE_MS = 7000, COLLAPSE_MS = 1400;
 const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20;
 const HOST = (params.get('host') || 'evora.gp').replace(/^@/, '');   // the streamer's own cell is always in the arena
 const TAU = Math.PI * 2;
@@ -304,7 +306,7 @@ let mode = 'single', splitKind = 'v', nextSplit = Date.now() + Number(params.get
 function setCam(c, p, ms) { const now = Date.now(); if (c.p !== p) { c.since = now; if (!c.p) { const k = centre(p); if (k) { c.x = k.x; c.y = k.y; } } } c.p = p; c.until = now + ms; }
 // big: 0 = normal, 1 = an eat, 2 = a follow or gift (a gift is never cut off by an eat)
 function camOn(p, ms, big = 0) {
-	if (!p?.alive) return;
+	if (!p?.alive || hole) return;
 	const now = Date.now();
 	if (big && mode === 'single' && now < singleUntil && (big < singlePri || now - singleSince < 2500)) big = 0;
 	if (big) { mode = 'single'; singleUntil = now + ms; singlePri = big; singleSince = now; if (camB.p === p) [camA.p, camB.p] = [camB.p, camA.p]; setCam(camA, p, ms); return; }
@@ -337,7 +339,8 @@ function updateCam(dt, now) {
 	if (mode === 'split' && (now > splitUntil || aliveN < 2)) { mode = 'single'; nextSplit = now + 22000 + Math.random() * 10000; }
 	if (mode === 'single' && now > singleUntil && now > nextSplit && aliveN >= 2) { mode = 'split'; splitKind = splitKind === 'v' ? 'h' : 'v'; splitUntil = now + 8000; }
 	for (const [c, o] of [[camA, camB], [camB, camA]]) if (!c.p?.alive || now > c.until) pickFor(c, o, now);
-	moveCam(camA, dt, mode === 'single' ? 1 : 0.75);
+	if (hole) { const f = Math.min(1, dt * 2); camA.x += (hole.x - camA.x) * f; camA.y += (hole.y - camA.y) * f; camA.z += (Math.max(0.2, 0.3 * 300 / Math.max(300, hole.r)) - camA.z) * Math.min(1, dt * 0.8); }
+	else moveCam(camA, dt, mode === 'single' ? 1 : 0.75);
 	moveCam(camB, dt, 0.75);
 }
 
@@ -382,6 +385,88 @@ function hud() {
 	$('timer').innerHTML = `<b>ARENA [${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}]</b>${lastWinnerLine ? `<span>${lastWinnerLine}</span>` : ''}`;
 }
 
+// ---------------------------------------------------------------- black hole finale
+let hole = null;
+function startHole(p) {
+	if (phase !== 'play' || !p?.alive) return;
+	phase = 'hole';
+	const c = centre(p), m = massOf(p), big = biggest(p);
+	p.cells = [{...big, x: c.x, y: c.y, mass: m, r: radius(m)}];
+	hole = {p, x: c.x, y: c.y, r0: Math.max(120, radius(m) * 0.75), r: 0, t0: Date.now(), ate: 0};
+	hole.r = hole.r0;
+	mode = 'single'; singleUntil = Date.now() + HOLE_MS + COLLAPSE_MS + 500; singlePri = 9; setCam(camA, p, HOLE_MS + COLLAPSE_MS + 500);
+	const b = $('hole');
+	b.innerHTML = `${avHtml(p.name)}<div><b>🕳️ KARA DELİK!</b><span>${esc(p.name.slice(0, 18))} herkesi yutuyor</span></div>`;
+	b.classList.add('show');
+	emit('ag_hole', {user: p.name});
+}
+function holeStep(dt) {
+	const now = Date.now(), k = (now - hole.t0) / HOLE_MS;
+	if (k >= 1) {
+		// collapse: shrink to a point, flash, then the winner screen
+		const q = (now - hole.t0 - HOLE_MS) / COLLAPSE_MS;
+		hole.r = hole.r0 * Math.max(0, 1 - q * q);
+		if (q >= 1) { flashAt = now; $('hole').classList.remove('show'); const p = hole.p; hole = null; endRound(p); }
+		return;
+	}
+	hole.r0 = Math.max(260, radius(massOf(hole.p)) * 0.7);
+	hole.r = hole.r0 * (0.6 + 0.4 * Math.min(1, k * 4)) * (1 + 0.04 * Math.sin(now * 0.02));
+	const G = 40 + k * k * k * 2600;
+	const pull = (o) => {
+		const dx = hole.x - o.x, dy = hole.y - o.y, d = Math.hypot(dx, dy) || 1;
+		const sp = Math.min(d, G * dt * (1 + 600 / (d + 200)));
+		o.x += (dx / d) * sp - (dy / d) * sp * 0.55; o.y += (dy / d) * sp + (dx / d) * sp * 0.55;   // spiral in
+		return Math.hypot(hole.x - o.x, hole.y - o.y);
+	};
+	for (let i = pellets.length - 1; i >= 0; i--) if (pull(pellets[i]) < hole.r) pellets.splice(i, 1);
+	for (let i = blobs.length - 1; i >= 0; i--) if (pull(blobs[i]) < hole.r) blobs.splice(i, 1);
+	for (let i = viruses.length - 1; i >= 0; i--) { const v = viruses[i]; v.rot += dt * 4; if (pull(v) < hole.r) { viruses.splice(i, 1); hole.ate += 0.01; } }
+	for (const q of players.values()) {
+		if (!q.alive || q === hole.p) continue;
+		for (let i = q.cells.length - 1; i >= 0; i--) {
+			const c = q.cells[i], d = pull(c);
+			if (d < hole.r + c.r) { c.mass *= Math.pow(0.04, dt); c.r = radius(c.mass); }   // spaghettified on the way in
+			if (d < hole.r * 0.9 || c.mass < 4) { hole.p.cells[0].mass += c.mass; q.cells.splice(i, 1); hole.ate += 0.03; }
+		}
+		if (!q.cells.length) { q.alive = false; q.swallowed = true; }
+	}
+}
+function drawHole(t, front) {
+	const {x, y} = hole, r = hole.r, p = hole.p;
+	if (r < 1) return;
+	ctx.save(); ctx.translate(x, y);
+	if (!front) {
+	// glowing accretion disk
+	const g = ctx.createRadialGradient(0, 0, r * 0.95, 0, 0, r * 3.2);
+	g.addColorStop(0, 'rgba(255,190,80,.95)'); g.addColorStop(0.18, 'rgba(255,90,40,.6)'); g.addColorStop(0.5, 'rgba(150,40,255,.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+	ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 3.2, 0, TAU); ctx.fill();
+	// spiral arms turning inward
+	ctx.lineCap = 'round';
+	for (let a = 0; a < 7; a++) {
+		ctx.beginPath();
+		for (let s = 0; s <= 50; s++) { const f = s / 50, ang = a * TAU / 7 + f * 4.2 - t * 0.003, rr = r * (1 + (1 - f) * 2.1); ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr); }
+		ctx.lineWidth = r * 0.07; ctx.strokeStyle = a % 2 ? 'rgba(255,220,160,.45)' : 'rgba(190,120,255,.4)'; ctx.stroke();
+	}
+	}
+	if (!front) { ctx.restore(); return; }
+	// event horizon with a hot rim
+	ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+	ctx.lineWidth = r * 0.06; ctx.strokeStyle = '#ffb347'; ctx.shadowColor = '#ff7a00'; ctx.shadowBlur = 60; ctx.stroke(); ctx.shadowBlur = 0;
+	// the winner's face fading into the dark
+	if (p.photo) { ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r * 0.82, 0, TAU); ctx.clip(); ctx.globalAlpha = 0.45; ctx.drawImage(p.photo, -r * 0.82, -r * 0.82, r * 1.64, r * 1.64); ctx.restore(); }
+	const fs = Math.max(r * 0.28, 30 / curZ);
+	ctx.font = `900 ${fs}px Montserrat`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = fs * 0.16; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
+	ctx.strokeText(p.name.slice(0, 14), 0, 0); ctx.fillText(p.name.slice(0, 14), 0, 0);
+	ctx.restore();
+}
+function checkHole(now) {
+	if (phase !== 'play') return;
+	const alive = [...players.values()].filter((p) => p.alive);
+	if (!alive.length) return;
+	const top = alive.reduce((a, b) => (massOf(b) > massOf(a) ? b : a)), m = massOf(top), total = alive.reduce((s, p) => s + massOf(p), 0);
+	if (now >= roundEnds || m >= HOLE_MASS || (alive.length >= 3 && m >= 2500 && m >= total * 0.75)) startHole(top);
+}
+
 // ---------------------------------------------------------------- rounds
 function endRound() {
 	phase = 'result';
@@ -400,7 +485,7 @@ function endRound() {
 		w.classList.remove('show');
 		round++; roundEnds = Date.now() + ROUND_S * 1000; phase = 'play'; leaderName = null;
 		setupArena();
-		for (const p of players.values()) if (p.alive) spawn(p, START_MASS);
+		for (const p of players.values()) if (p.alive || p.swallowed) { p.swallowed = false; spawn(p, START_MASS); }
 		balanceBots();
 		emit('ag_round', {n: round});
 	}, RESULT_S * 1000);
@@ -447,7 +532,8 @@ function drawView(c, vx, vw, t, vy = 0, vh = VH, cy = 1050) {
 	curZ = c.z;
 	ctx.save();
 	ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
-	ctx.setTransform(c.z, 0, 0, c.z, cx - c.x * c.z, cy - c.y * c.z);
+	const sh = hole ? Math.min(14, (Date.now() - hole.t0) / 400) : 0, ox = (Math.random() - 0.5) * sh, oy = (Math.random() - 0.5) * sh;
+	ctx.setTransform(c.z, 0, 0, c.z, cx - c.x * c.z + ox, cy - c.y * c.z + oy);
 	const x0 = c.x - (cx - vx) / c.z, x1 = c.x + (vx + vw - cx) / c.z, y0 = c.y - (cy - vy) / c.z, y1 = c.y + (vy + vh - cy) / c.z;
 	const inView = (x, y, r) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
 	ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 6 / c.z; ctx.strokeRect(0, 0, WORLD, WORLD);
@@ -456,11 +542,14 @@ function drawView(c, vx, vw, t, vy = 0, vh = VH, cy = 1050) {
 	const cells = [];
 	for (const p of players.values()) if (p.alive) for (const k of p.cells) if (inView(k.x, k.y, k.r)) cells.push(k);
 	cells.sort((a, b) => a.mass - b.mass);
+	if (hole) drawHole(t, false);
 	for (const k of cells) if (k.mass <= VIRUS_MASS * 1.3) drawCell(k, t);
 	for (const v of viruses) if (inView(v.x, v.y, v.r * 1.1)) drawVirus(v);
-	for (const k of cells) if (k.mass > VIRUS_MASS * 1.3) drawCell(k, t);
+	for (const k of cells) if (k.mass > VIRUS_MASS * 1.3 && !(hole && k.p === hole.p)) drawCell(k, t);
+	if (hole) drawHole(t, true);
 	ctx.restore();
 }
+let flashAt = 0;
 function draw(t) {
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
@@ -473,6 +562,8 @@ function draw(t) {
 		ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 997, VW, 6);
 	}
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	const fl = 1 - (Date.now() - flashAt) / 900;
+	if (fl > 0) { ctx.globalAlpha = fl; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, VW, VH); ctx.globalAlpha = 1; }
 }
 function confetti() {
 	const c = $('confetti'), x = c.getContext('2d');
@@ -493,6 +584,7 @@ function frame(now) {
 	requestAnimationFrame(frame); frames++;
 	const dt = Math.min(0.05, (now - last) / 1000); last = now;
 	if (phase === 'play') update(dt, Date.now());
+	else if (phase === 'hole' && hole) holeStep(dt);
 	updateCam(dt, Date.now());
 	draw(now);
 }
@@ -501,11 +593,11 @@ function fit() { stage.style.transform = `translate(-50%, -50%) scale(${Math.min
 addEventListener('resize', fit); fit();
 setupArena(); balanceBots();
 setInterval(hud, 250);
-setInterval(() => { if (phase === 'play' && Date.now() >= roundEnds) endRound(); }, 250);
+setInterval(() => checkHole(Date.now()), 250);
 setInterval(() => { if (phase === 'play') emit('ag_cta'); }, 45000);
 requestAnimationFrame(frame);
 emit('ag_round', {n: round});
-window.agState = () => ({phase, mode, cam: [camA.p?.name, camB.p?.name], alive: [...players.values()].filter((p) => p.alive).map((p) => [p.name, Math.round(massOf(p)), p.cells.length])});
+window.agState = () => ({phase, hole: hole && [hole.p.name, Math.round(hole.r)], mode, cam: [camA.p?.name, camB.p?.name], alive: [...players.values()].filter((p) => p.alive).map((p) => [p.name, Math.round(massOf(p)), p.cells.length])});
 window.gameReady = true;
 
 // ?demo=1: fake viewers for local screenshots only (never on the live stream)

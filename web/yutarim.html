@@ -57,6 +57,12 @@
 	#win .rest div { display: flex; flex-direction: column; align-items: center; gap: 10px; font: 800 32px 'Montserrat'; width: 260px; }
 	#win .rest .av { width: 170px; height: 170px; border: 8px solid #fff; font-size: 70px; }
 	#win .next { font: 800 34px 'Montserrat'; color: #b9b9c6; }
+	/* black hole banner */
+	#hole { position: absolute; top: 430px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 18px; padding: 12px 34px 12px 12px; background: #120022; border: 5px solid #ffb347; border-radius: 80px; z-index: 8; box-shadow: 0 0 60px #ff7a00; white-space: nowrap; }
+	#hole.show { display: flex; animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
+	#hole .av { width: 110px; height: 110px; border: 6px solid #ffb347; font-size: 48px; }
+	#hole b { display: block; font: 900 52px 'Montserrat'; color: #ffb347; }
+	#hole span { display: block; font: 900 32px 'Montserrat'; }
 	#confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
 </style>
 </head>
@@ -70,6 +76,7 @@
 	<div id="timer"></div>
 	<div id="feed"></div>
 	<div id="spot"></div>
+	<div id="hole"></div>
 	<div id="win"></div>
 	<canvas id="confetti" width="1080" height="1920"></canvas>
 </div>

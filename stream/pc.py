@@ -435,6 +435,9 @@ def main():
         threading.Thread(target=chat_reader, args=(msgs,), daemon=True).start()
     threading.Thread(target=tiktok_reader, args=(msgs,), daemon=True).start()
     spiker = Commentator(log)
+    if os.environ.get("MGP_VOICE", "0" if GAME == "yutarim" else "1") == "0":  # MGP_VOICE=0: no spoken commentary (off by default in YUTARIM)
+        spiker.enabled = False
+        log("sesli anlatım kapalı")
     enc = encoder_args()
     feed_stop = threading.Event()
     speaker = None
