@@ -200,11 +200,33 @@ def chat_reader(out: queue.Queue):
 
     while True:
         try:
-            chat = ChatDownloader().get_chat(CHANNEL, message_types=["text_message"], inactivity_timeout=600)
+            kinds = ["text_message", "paid_message", "paid_sticker", "membership_item"] if GAME == "yutarim" else ["text_message"]
+            chat = ChatDownloader().get_chat(CHANNEL, message_types=kinds, inactivity_timeout=600)
             log("sohbete bağlandı:", getattr(chat, "title", CHANNEL))
             for m in chat:
                 ts = m.get("timestamp")
-                out.put(((m.get("author") or {}).get("name") or "someone", m.get("message") or "", ts / 1000 if ts else None))
+                author = m.get("author") or {}
+                name = author.get("name") or "someone"
+                if GAME == "yutarim":  # YUTARIM takes rich events: photo, Super Chat = gift, new member = follow
+                    imgs = sorted(author.get("images") or [], key=lambda i: i.get("width") or 0)
+                    av = (imgs[-1].get("url") or "") if imgs else ""
+                    if "=s" in av:  # ask YouTube for a sharp 256px photo
+                        av = av.split("=s")[0] + "=s256-c-k-c0x00ffffff-no-rj"
+                    e = {"type": "comment", "name": name, "id": name, "avatar": av, "text": m.get("message") or ""}
+                    mt = m.get("message_type")
+                    if mt in ("paid_message", "paid_sticker"):
+                        amount = float((m.get("money") or {}).get("amount") or 1)
+                        e.update(type="gift", gift="Super Chat", diamonds=max(5, int(amount)), count=1)
+                    elif mt == "membership_item":
+                        e.update(type="follow")
+                    try:  # stream/youtube.log: proof that chat arrives (gitignored)
+                        with open(Path(__file__).with_name("youtube.log"), "a", encoding="utf-8") as f:
+                            f.write(f"{time.strftime('%H:%M:%S')} {e['type']} {name} {e.get('text', '')[:40]}\n")
+                    except OSError:
+                        pass
+                    out.put(("__tt__", e, None))
+                    continue
+                out.put((name, m.get("message") or "", ts / 1000 if ts else None))
         except Exception as e:  # not live yet, or a network blip
             log("sohbet bekleniyor:", type(e).__name__)
         time.sleep(20)
@@ -214,7 +236,7 @@ def tiktok_reader(out: queue.Queue):
     """TikTok LIVE through the unofficial TikTokLive library: comments, likes, follows, shares and gifts, each with the
     viewer's name and profile photo. They reach the page as window.ttEvent(...) (Plaka Savaşı) or chat (Math GP)."""
     user = os.environ.get("MGP_TIKTOK") or (TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "")
-    if not user:
+    if not user or user.lower() == "off":
         return
     try:
         from TikTokLive import TikTokLiveClient
@@ -341,7 +363,7 @@ def start_ffmpeg(key, enc, voice=False):
     lst.write_text("".join(f"file '{t.as_posix()}'\n" for _ in range(200) for t in tracks), encoding="utf-8")
     # MGP_MUSIC_URL (or stream/radio.txt): an internet radio stream instead of the CC0 tracks. Copyrighted hits on a
     # live stream get it muted or taken down (YouTube Content ID, TikTok), so pick a station that allows it.
-    radio = os.environ.get("MGP_MUSIC_URL") or (RADIO_FILE.read_text(encoding="utf-8").strip() if RADIO_FILE.exists() else "")
+    radio = os.environ.get("MGP_MUSIC_URL") or (RADIO_FILE.read_text(encoding="utf-8").strip() if RADIO_FILE.exists() and WINDOW else "")
     music_in = (["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", radio] if radio
                 else ["-f", "concat", "-safe", "0", "-i", str(lst)])
     if GPU:  # grab the portrait display on the GPU; frames stay in video memory until NVENC
@@ -418,7 +440,7 @@ def main():
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
     query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4&bots=0&layout=tiktok" if WINDOW else "quality=high&latency=4" if GPU else "latency=4")
-    game = {"plaka": "plaka.html?x=1", "bilye": "bilye.html?x=1", "yutarim": "yutarim.html?host=" + urllib.parse.quote((TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "evora.gp").lstrip("@"))}.get(GAME) or f"index.html?music=0&{query}"  # MGP_GAME=plaka|bilye|yutarim
+    game = {"plaka": "plaka.html?x=1", "bilye": "bilye.html?x=1", "yutarim": "yutarim.html?host=" + urllib.parse.quote(os.environ.get("MGP_HOST") or (TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "evora.gp").lstrip("@")) + ("" if WINDOW else "&yt=1")}.get(GAME) or f"index.html?music=0&{query}"  # MGP_GAME=plaka|bilye|yutarim
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/{game}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):

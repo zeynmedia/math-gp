@@ -100,9 +100,19 @@ window.ttEvent = (e) => {
 		balanceBots();
 		camOn(p, 4500);
 	}
-	if (e.type === 'comment') { grow(p, 12); bumpCam(p); }
-	else if (e.type === 'share') { grow(p, 60); bumpCam(p); }
-	else if (e.type === 'like') { grow(p, Math.min(40, 3 + (e.count || 1) * 3)); bumpCam(p); }
+	const now = Date.now();
+	if (e.type === 'comment') {
+		// every comment shows on screen: the text in a bubble over your cell, a big "+120", and a combo for
+		// commenting again within 4 s (x2 ... x5), so each one visibly counts
+		p.combo = now - (p.comboAt || 0) < 4000 ? Math.min(5, (p.combo || 1) + 1) : 1; p.comboAt = now;
+		const add = 12 * p.combo;
+		grow(p, add); bumpCam(p); p.pulseAt = now;
+		const txt = String(e.text || '').trim();
+		if (txt) p.bubble = {text: txt.length > 22 ? txt.slice(0, 21) + '…' : txt, until: now + 2600};
+		popText(p, `+${score(add)}`, p.combo > 1 ? `KOMBO x${p.combo} 🔥` : '', p.combo > 1 ? '#ffc400' : '#3dff3d');
+	}
+	else if (e.type === 'share') { grow(p, 60); bumpCam(p); p.pulseAt = now; popText(p, `+${score(60)}`, 'PAYLAŞTI 🔗', '#3ea8ff'); }
+	else if (e.type === 'like') { const add = Math.min(40, 3 + (e.count || 1) * 3); grow(p, add); bumpCam(p); p.pulseAt = now; popText(p, `+${score(add)} ❤️`, '', '#ff4d6d'); }
 	else if (e.type === 'follow') {
 		p.gold = true; grow(p, 300);
 		spotlight(name, 'TAKİP ETTİ!', '+300 · ALTIN hücre 🥇');
@@ -115,10 +125,42 @@ window.ttEvent = (e) => {
 	}
 };
 window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user, text});
+// on YouTube there are no likes or roses: Super Chat is the big move, a new member counts as a follow
+if (params.get('yt')) $('status').innerHTML = '💬 her yorum = BÜYÜ &nbsp; ⭐ üye +300 &nbsp; 💲 Super Chat = DEV';
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
 // every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
 function bumpCam(p) { const now = Date.now(); if (p.alive && camA.p !== p && camB.p !== p && now - Math.min(camA.since, camB.since) > 1500) camOn(p, 3500); }
+// floating "+120" texts over cells
+const floats = [];
+function popText(p, text, sub, color) { floats.push({p, text, sub, color, t0: Date.now()}); if (floats.length > 40) floats.shift(); }
+function drawOverlays(c) {
+	const now = Date.now(), z = c.z;
+	ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+	for (let i = floats.length - 1; i >= 0; i--) {
+		const f = floats[i], k = (now - f.t0) / 1400;
+		if (k >= 1 || !f.p.alive) { if (k >= 1) floats.splice(i, 1); continue; }
+		const b = biggest(f.p); if (!b) continue;
+		const fs = 64 / z, y = b.y - b.r - (30 + k * 140) / z;
+		ctx.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3;
+		ctx.font = `900 ${fs * (k < 0.12 ? 1 + (0.12 - k) * 4 : 1)}px Montserrat`; ctx.lineWidth = fs * 0.18; ctx.strokeStyle = '#000'; ctx.fillStyle = f.color;
+		ctx.strokeText(f.text, b.x, y); ctx.fillText(f.text, b.x, y);
+		if (f.sub) { ctx.font = `900 ${fs * 0.6}px Montserrat`; ctx.lineWidth = fs * 0.12; ctx.strokeText(f.sub, b.x, y + fs * 0.8); ctx.fillText(f.sub, b.x, y + fs * 0.8); }
+	}
+	ctx.globalAlpha = 1;
+	// speech bubbles with the comment itself
+	for (const p of players.values()) {
+		if (!p.alive || !p.bubble || now > p.bubble.until) continue;
+		const b = biggest(p); if (!b) continue;
+		const fs = 40 / z; ctx.font = `800 ${fs}px Montserrat`;
+		const w = ctx.measureText(p.bubble.text).width + fs * 1.2, h = fs * 1.7, x = b.x - w / 2, y = b.y + b.r + 14 / z;
+		ctx.globalAlpha = Math.min(1, (p.bubble.until - now) / 400);
+		ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill();
+		ctx.beginPath(); ctx.moveTo(b.x - fs * 0.4, y + 1); ctx.lineTo(b.x, y - fs * 0.5); ctx.lineTo(b.x + fs * 0.4, y + 1); ctx.fill();
+		ctx.fillStyle = '#101014'; ctx.fillText(p.bubble.text, b.x, y + h / 2);
+		ctx.globalAlpha = 1;
+	}
+}
 function grow(p, m) { const c = biggest(p); if (c) c.mass = Math.min(MAX_MASS, c.mass + m); }
 function mergeDelay(mass) { return 5000 + mass * 0.6; }   // fast merges keep it frantic
 function splitCell(c, dx, dy, power = 1500) {
@@ -506,7 +548,7 @@ function drawVirus(v) {
 	ctx.closePath(); ctx.fillStyle = '#33ff33'; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 4 / curZ; ctx.strokeStyle = '#22bb22'; ctx.stroke();
 }
 function drawCell(c, t) {
-	const p = c.p, {x, y, r} = c;
+	const p = c.p, {x, y} = c, pk = 1 - (Date.now() - (p.pulseAt || 0)) / 350, r = c.r * (pk > 0 ? 1 + 0.15 * Math.sin(pk * Math.PI) : 1);
 	const n = clamp(Math.round(r * curZ * 0.8), 24, 120), amp = Math.min(r * 0.012, 3);
 	ctx.beginPath();
 	for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, rr = r + (Math.sin(a * 7 + t * 0.005 + x * 0.01) + Math.sin(a * 11 - t * 0.003)) * amp * 0.5; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
@@ -547,6 +589,7 @@ function drawView(c, vx, vw, t, vy = 0, vh = VH, cy = 1050) {
 	for (const v of viruses) if (inView(v.x, v.y, v.r * 1.1)) drawVirus(v);
 	for (const k of cells) if (k.mass > VIRUS_MASS * 1.3 && !(hole && k.p === hole.p)) drawCell(k, t);
 	if (hole) drawHole(t, true);
+	else drawOverlays(c);
 	ctx.restore();
 }
 let flashAt = 0;
