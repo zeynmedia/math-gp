@@ -27,6 +27,24 @@ def log(*a):
 
 
 last_event = [time.time()]
+SAVE = HERE / "panel-people.json"  # today's followers/gifters survive a panel restart (gitignored)
+try:
+    _d = json.loads(SAVE.read_text(encoding="utf-8"))
+    if _d.get("day") == time.strftime("%Y-%m-%d"):
+        people.update(_d.get("people", {}))
+except Exception:
+    pass
+
+
+def saver():
+    while True:
+        time.sleep(10)
+        try:
+            with lock:
+                body = json.dumps({"day": time.strftime("%Y-%m-%d"), "people": people}, ensure_ascii=False)
+            SAVE.write_text(body, encoding="utf-8")
+        except Exception:
+            pass
 
 
 def touch(u, **kw):
@@ -290,5 +308,6 @@ if __name__ == "__main__":
     threading.Thread(target=tiktok, daemon=True).start()
     threading.Thread(target=auto_loop, daemon=True).start()
     threading.Thread(target=phone_loop, daemon=True).start()
+    threading.Thread(target=saver, daemon=True).start()
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
