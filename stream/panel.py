@@ -354,6 +354,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/kelime":
+            return self.send(200, (HERE.parent / "web" / "kelime.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if u.path == "/kart":
             return self.send(200, (HERE.parent / "web" / "kart.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if u.path == "/":

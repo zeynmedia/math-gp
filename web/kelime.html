@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>KELIME</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
+<style>
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+	/* a 1080x300 strip scaled to the window: goes on top of the phone in LIVE Studio */
+	#s { position: absolute; left: 50%; top: 50%; width: 1080px; height: 300px; background: #1c1c1e; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+		font-family: -apple-system, "SF Pro Display", Inter, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; transition: background .3s; }
+	small { font-size: 30px; font-weight: 500; color: rgba(235,235,245,.65); text-transform: uppercase; letter-spacing: .04em; }
+	.l { margin-top: 8px; font-size: 92px; font-weight: 700; letter-spacing: .14em; line-height: 1; }
+	.m { margin-top: 12px; font-size: 44px; font-weight: 600; letter-spacing: .12em; color: #30d158; }
+	#s.won { background: #30d158; color: #000; } #s.won small, #s.won .m { color: rgba(0,0,0,.7); }
+</style>
+</head>
+<body>
+<div id="s"></div>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let shown = '';
+async function tick() {
+	let d; try { d = await (await fetch('/data')).json(); } catch { return; }
+	const g = d.game || {}, k = JSON.stringify(g);
+	if (k === shown) return; shown = k;
+	const s = document.getElementById('s');
+	s.classList.toggle('won', !!g.solved_at);
+	s.innerHTML = g.solved_at && g.last
+		? `<small>Bildi · profiline bakıyoruz</small><div class="l">${esc(g.last.name)}</div><div class="m">${esc(g.mask)}</div>`
+		: `<small>İlk bilenin profiline bakıyoruz · ipucu: ${esc(g.hint)}</small><div class="l">${esc(g.letters)}</div><div class="m">${esc(g.mask)}</div>`;
+}
+function fit() { document.getElementById('s').style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 300)})`; }
+addEventListener('resize', fit); fit();
+setInterval(tick, 300); tick();
+</script>
+</body>
+</html>
