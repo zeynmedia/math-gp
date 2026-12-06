@@ -97,7 +97,10 @@ def tiktok():
 
             @c.on(CommentEvent)
             async def _m(ev):
-                touch(ev.user, comments=1, said=(getattr(ev, "comment", "") or "")[:60])
+                text = (getattr(ev, "comment", "") or "")
+                p = touch(ev.user, comments=1, said=text[:60])
+                if p is not None:
+                    guess(p, text)
 
             @c.on(FollowEvent)
             async def _f(ev):
@@ -221,12 +224,77 @@ def phone_loop():
             refresh_list()
 
 
+# ---------------------------------------------------------------- word game: first to type the word gets looked at
+import random
+WORDS = [("kalem", "okul"), ("bulut", "gökyüzü"), ("kedi", "hayvan"), ("elma", "meyve"), ("kitap", "okul"), ("deniz", "tatil"),
+         ("çorba", "yemek"), ("araba", "trafik"), ("telefon", "cep"), ("güneş", "gökyüzü"), ("şemsiye", "yağmur"), ("simit", "kahvaltı"),
+         ("futbol", "spor"), ("gitar", "müzik"), ("ayna", "ev"), ("kaplan", "hayvan"), ("karpuz", "yaz"), ("yastık", "yatak"),
+         ("bilgisayar", "teknoloji"), ("pasta", "doğum günü"), ("kamera", "fotoğraf"), ("uçak", "havalimanı"), ("balık", "deniz"),
+         ("çiçek", "bahçe"), ("kahve", "sabah"), ("ayakkabı", "giyim"), ("köprü", "istanbul"), ("dondurma", "yaz"), ("tren", "yolculuk"),
+         ("kurabiye", "tatlı"), ("penguen", "hayvan"), ("bisiklet", "pedal"), ("anahtar", "kapı"), ("saat", "zaman"), ("yıldız", "gece"),
+         ("ekmek", "fırın"), ("muz", "meyve"), ("tavşan", "hayvan"), ("piyano", "müzik"), ("çanta", "okul"), ("lamba", "ışık"),
+         ("kar", "kış"), ("orman", "ağaç"), ("mantı", "yemek"), ("baklava", "tatlı"), ("aslan", "hayvan"), ("gözlük", "göz"),
+         ("televizyon", "ev"), ("kumsal", "deniz"), ("yumurta", "kahvaltı"), ("portakal", "meyve"), ("kelebek", "böcek"), ("roket", "uzay")]
+game = {"word": "", "hint": "", "letters": "", "open": [], "since": 0, "winners": [], "last": None, "solved_at": 0}
+
+
+def tr_low(t):
+    return t.replace("I", "ı").replace("İ", "i").lower().strip(" .!?,'\"")
+
+
+def fold(t):  # simit = Simit = SİMİT = SIMIT; "çorba" = "corba"
+    t = tr_low(t).replace("ı", "i")
+    return t.translate(str.maketrans("ğşçöü", "gscou")).replace(" ", "")
+
+
+def tr_up(t):
+    return t.replace("i", "İ").replace("ı", "I").upper()
+
+
+def new_word():
+    w, h = random.choice([x for x in WORDS if x[0] != game["word"]])
+    letters = list(w)
+    while "".join(letters) == w and len(set(w)) > 1:
+        random.shuffle(letters)
+    game.update(word=w, hint=h, letters=tr_up("".join(letters)), open=[], since=time.time())
+    log("yeni kelime:", w)
+
+
+def game_loop():
+    """Every 15 s one more letter of the answer opens; a solved word is replaced after 6 s."""
+    new_word()
+    while True:
+        time.sleep(1)
+        with lock:
+            if game["solved_at"] and time.time() - game["solved_at"] > 6:
+                game["solved_at"] = 0
+                new_word()
+            elif not game["solved_at"] and len(game["open"]) < len(game["word"]) - 1 and time.time() - game["since"] > 15 * (len(game["open"]) + 1):
+                closed = [i for i in range(len(game["word"])) if i not in game["open"]]
+                game["open"].append(random.choice(closed))
+
+
+def guess(p, text):
+    with lock:
+        if game["solved_at"] or not game["word"] or p["id"] in game["winners"]:
+            return
+        if fold(text) != fold(game["word"]):
+            return
+        game["winners"].append(p["id"])
+        game["solved_at"] = time.time()
+        game["last"] = {"id": p["id"], "name": p["name"], "avatar": p.get("avatar", ""), "word": game["word"]}
+        p["won"] = game["word"]
+        p["seen"] = False  # goes to the front of the queue
+        p["winner_at"] = time.time()
+    log("bildi:", p["id"], game["word"])
+
+
 GIFT_MIN = 100  # coins: a gift this big goes on screen at once (a rose is 1)
 
 
 def new_gifter():
     with lock:
-        return any(not p["seen"] and p["coins"] >= GIFT_MIN for p in people.values())
+        return any(not p["seen"] and (p["coins"] >= GIFT_MIN or p.get("winner_at")) for p in people.values())
 
 
 def auto_loop():
@@ -240,11 +308,12 @@ def auto_loop():
         try:
             with lock:
                 un = [p for p in people.values() if not p["seen"]]
-                rich = sorted([p for p in un if p["coins"] >= GIFT_MIN], key=lambda p: -p["coins"])
+                rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
                 fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"]))
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
+                    pick.pop("winner_at", None)
             if not pick:  # the last card stays on screen until someone new arrives
                 if auto["card"]:
                     auto["card"]["waiting"] = 0
@@ -291,7 +360,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, (HERE.parent / "web" / "panel.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if u.path == "/data":
             with lock:
-                return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values()), "auto": auto}, ensure_ascii=False), "application/json")
+                g = {k: game[k] for k in ("hint", "letters", "last", "solved_at")}
+                g["mask"] = " ".join(tr_up(c) if i in game["open"] or game["solved_at"] else "_" for i, c in enumerate(game["word"]))
+                g["winners"] = len(game["winners"])
+                return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values()), "auto": auto, "game": g}, ensure_ascii=False), "application/json")
         self.send(404, "", "text/plain")
 
     def do_POST(self):
@@ -326,5 +398,6 @@ if __name__ == "__main__":
     threading.Thread(target=auto_loop, daemon=True).start()
     threading.Thread(target=phone_loop, daemon=True).start()
     threading.Thread(target=saver, daemon=True).start()
+    threading.Thread(target=game_loop, daemon=True).start()
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
