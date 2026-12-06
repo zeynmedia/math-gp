@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 3, "current": "", "note": ""}
+auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": False}
 lock = threading.Lock()
 
 
@@ -43,6 +43,15 @@ def touch(u, **kw):
         except Exception:
             pass
         p["last"] = time.time()
+        bio = (getattr(u, "bio_description", "") or "").strip()
+        if bio:
+            p["bio"] = bio[:160]
+        fi = getattr(u, "follow_info", None)
+        if fi is not None:
+            for k_src, k_dst in (("follower_count", "followers"), ("following_count", "following")):
+                v = int(getattr(fi, k_src, 0) or 0)
+                if v:
+                    p[k_dst] = v
         for k, v in kw.items():
             if k in ("coins", "comments"):
                 p[k] += v
@@ -181,53 +190,47 @@ def refresh_list():
     return True
 
 
-def auto_loop():
-    """Auto mode from the LIVE's own follow events (nothing is skipped): gifters over the limit first, then followers
-    in the order they followed. Each profile opens by username, is looked at (scroll down/up), then back -- which
-    returns to the screen the phone was on (the "Yeni takipçiler" list)."""
-    next_idle_refresh = 0
-    done_count = 0
+def phone_loop():
+    """The phone stays on "Yeni takipçiler" and refreshes it every few seconds, so viewers see the list update."""
     while True:
-        time.sleep(0.5)
+        time.sleep(8)
+        if auto["on"] and not auto["phone"]:
+            refresh_list()
+
+
+def auto_loop():
+    """Card mode: every follower (and gifter over the limit) gets a profile card on screen for N seconds,
+    first come first served. With auto["phone"] the profile also opens on the phone (old mode)."""
+    while True:
+        time.sleep(0.3)
         if not auto["on"]:
+            auto["card"] = None
             continue
         try:
             with lock:
                 limit = max(60, -(-int(viewers[0] * 0.5 / 0.6) // 10) * 10)
                 un = [p for p in people.values() if not p["seen"]]
                 rich = sorted([p for p in un if p["coins"] >= limit], key=lambda p: -p["coins"])
-                fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"]))  # first come, first served
+                fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"]))
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
-            if not pick:
-                auto["current"] = ""
-                if time.time() >= next_idle_refresh:  # nobody waiting: refresh the list once in a while
-                    if refresh_list():
-                        next_idle_refresh = time.time() + 8
+            if not pick:  # the last card stays on screen until someone new arrives
+                if auto["card"]:
+                    auto["card"]["waiting"] = 0
                 continue
             auto["current"] = pick["id"]
-            log("inceleniyor:", pick["id"])
-            open_profile(pick["id"])
-            time.sleep(0.8)
-            review(auto["secs"])
-            # back until the "Yeni takipçiler" list is on screen (a stray tap may have opened a video)
-            for _ in range(4):
+            auto["card"] = dict(pick, waiting=max(0, len(rich) + len(fol) - 1))
+            log("kart:", pick["id"])
+            if auto["phone"]:
+                open_profile(pick["id"])
+                time.sleep(0.8)
+                review(auto["secs"])
                 adb("input", "keyevent", "4")
-                time.sleep(0.9)
-                if on_list(screen()):
-                    break
             else:
-                auto["on"] = False
-                auto["note"] = "Telefon listeye dönemedi: Yeni takipçiler ekranını aç, Otomatik'e bas"
-                log(auto["note"])
-                continue
-            auto["note"] = ""
-            done_count += 1
-            if done_count % 3 == 0:  # now and then the viewers see the list refresh
-                refresh_list()
-            else:
-                time.sleep(1.0)  # the list stays on screen for a moment
+                end = time.time() + auto["secs"]
+                while time.time() < end and auto["on"]:
+                    time.sleep(0.1)
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)
@@ -247,6 +250,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/kart":
+            return self.send(200, (HERE.parent / "web" / "kart.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if u.path == "/":
             return self.send(200, (HERE.parent / "web" / "panel.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if u.path == "/data":
@@ -284,5 +289,6 @@ if __name__ == "__main__":
     log("adb:", ADB or "YOK")
     threading.Thread(target=tiktok, daemon=True).start()
     threading.Thread(target=auto_loop, daemon=True).start()
+    threading.Thread(target=phone_loop, daemon=True).start()
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

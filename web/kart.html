@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>KART</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
+<style>
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden; background: #000; color: #fff;
+		font-family: -apple-system, "SF Pro Display", Inter, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; }
+
+	/* top half: the profile card (TikTok's own bar covers ~230px) */
+	#top { position: absolute; top: 240px; left: 40px; right: 40px; height: 860px; }
+	.card { position: absolute; inset: 0; border-radius: 52px; overflow: hidden; background: #1c1c1e; display: flex; flex-direction: column; align-items: center; text-align: center; }
+	.card.in { animation: in .45s cubic-bezier(.2,1,.3,1); }
+	@keyframes in { from { opacity: 0; transform: translateY(30px) scale(.98); } }
+	.banner { position: absolute; top: 0; left: 0; right: 0; height: 260px; background: linear-gradient(135deg, #3a3a5c, #1c1c1e); overflow: hidden; }
+	.banner i { position: absolute; inset: -60px; background-size: cover; background-position: center; filter: blur(46px) saturate(1.6) brightness(.8); transform: scale(1.2); }
+	.banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(28,28,30,0) 40%, #1c1c1e 100%); }
+	.card .av { position: relative; margin-top: 110px; width: 290px; height: 290px; font-size: 116px; box-shadow: 0 0 0 10px #1c1c1e; }
+	.name { margin-top: 30px; font-size: 68px; font-weight: 700; letter-spacing: -0.03em; max-width: 920px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.user { margin-top: 4px; font-size: 36px; color: rgba(235,235,245,.6); }
+	.stats { display: flex; gap: 70px; margin-top: 30px; }
+	.stats b { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 10px; }
+	.stats span { font-size: 32px; color: rgba(235,235,245,.6); }
+	.bio { margin-top: 26px; padding: 0 60px; font-size: 34px; line-height: 1.35; color: rgba(255,255,255,.86); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	.bio.none { color: rgba(235,235,245,.3); }
+	.tag { margin-top: auto; margin-bottom: 44px; padding: 16px 34px; border-radius: 40px; background: #0a84ff; font-size: 32px; font-weight: 600; }
+	.tag.gold { background: #ffd60a; color: #000; }
+	.bar { position: absolute; left: 0; bottom: 0; height: 8px; background: rgba(255,255,255,.55); }
+	.card.in .bar { animation: bar var(--secs) linear forwards; }
+	@keyframes bar { from { width: 100%; } to { width: 0; } }
+	.idle h2 { margin-top: 70px; position: relative; font-size: 92px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.05; }
+	.idle p { margin-top: 26px; position: relative; font-size: 38px; color: rgba(235,235,245,.6); line-height: 1.35; }
+
+	/* bottom half: gifters and earlier followers */
+	#bottom { position: absolute; top: 1130px; left: 40px; right: 40px; bottom: 40px; display: flex; flex-direction: column; gap: 30px; }
+	.sec h3 { font-size: 28px; font-weight: 500; color: rgba(235,235,245,.6); text-transform: uppercase; letter-spacing: .03em; padding: 0 20px 14px; display: flex; justify-content: space-between; }
+	.row { display: flex; gap: 18px; overflow: hidden; }
+	.p { width: 180px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+	.p .av { width: 140px; height: 140px; font-size: 54px; }
+	.p b { font-size: 28px; font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.p small { font-size: 24px; color: rgba(235,235,245,.6); }
+	.gift .p .av { box-shadow: 0 0 0 5px #000, 0 0 0 9px #ffd60a; }
+	.gift .p small { color: #ffd60a; font-weight: 600; }
+	.empty { font-size: 30px; color: rgba(235,235,245,.35); padding: 30px 20px; }
+	.box { background: #1c1c1e; border-radius: 40px; padding: 28px 24px; }
+
+	.av { border-radius: 50%; object-fit: cover; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 500; color: #fff; background: linear-gradient(180deg, #a5abb8, #858994); }
+</style>
+</head>
+<body>
+<div id="stage">
+	<div id="top"></div>
+	<div id="bottom">
+		<div class="sec gift"><h3><span>Hediye gönderenler</span><span id="gn"></span></h3><div class="box"><div class="row" id="gifts"></div></div></div>
+		<div class="sec"><h3><span>Takip edenler</span><span id="fn"></span></h3><div class="box"><div class="row" id="fols"></div></div></div>
+	</div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const initials = (n) => (String(n).replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') || '?').toUpperCase();
+const av = (p) => p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<div class="av">${esc(initials(p.name || p.id))}</div>`;
+const num = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' Mn' : n >= 1e3 ? (n / 1e3).toFixed(1).replace('.0', '') + ' B' : String(n);
+let shownTop = null, shownBottom = null;
+function card(p, secs, waiting) {
+	const stats = (p.followers || p.following) ? `<div class="stats"><div><b>${num(p.followers || 0)}</b><span>Takipçi</span></div><div><b>${num(p.following || 0)}</b><span>Takip</span></div></div>` : '';
+	const tag = p.coins ? `<span class="tag gold">${p.coins} jeton hediye</span>` : `<span class="tag">Takip ettiğin için teşekkürler${waiting ? ` · ${waiting} kişi sırada` : ''}</span>`;
+	return `<div class="card in" style="--secs:${secs}s"><div class="banner">${p.avatar ? `<i style="background-image:url('${esc(p.avatar)}')"></i>` : ''}</div>${av(p)}<div class="name">${esc(p.name)}</div><div class="user">@${esc(p.id)}</div>${stats}<div class="bio ${p.bio ? '' : 'none'}">${p.bio ? esc(p.bio) : 'Bio yok'}</div>${tag}</div>`;
+}
+const person = (p, sub) => `<div class="p">${av(p)}<b>${esc(p.name)}</b><small>${sub}</small></div>`;
+async function tick() {
+	let d; try { d = await (await fetch('/data')).json(); } catch { return; }
+	const c = d.auto && d.auto.card, secs = (d.auto && d.auto.secs) || 3;
+	const k = c ? c.id + ':' + (c.coins || 0) + ':' + (c.waiting || 0) : 'idle';
+	if (k !== shownTop) {
+		shownTop = k;
+		$('top').innerHTML = c ? card(c, secs, c.waiting)
+			: `<div class="card idle"><div class="banner"></div><h2>Takip et,<br>burada görün.</h2><p>Takip eden herkesin profili<br>sırayla ekrana geliyor.</p></div>`;
+	}
+	const gifts = d.people.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins);
+	const fols = d.people.filter((p) => p.follow).sort((a, b) => (b.followed || b.last) - (a.followed || a.last));
+	const kb = gifts.map((p) => p.id + p.coins).join() + '|' + fols.map((p) => p.id).join();
+	if (kb !== shownBottom) {
+		shownBottom = kb;
+		$('gn').textContent = gifts.length || ''; $('fn').textContent = fols.length || '';
+		$('gifts').innerHTML = gifts.length ? gifts.slice(0, 5).map((p) => person(p, `${p.coins} jeton`)).join('') : '<div class="empty">Henüz hediye yok</div>';
+		$('fols').innerHTML = fols.length ? fols.slice(0, 5).map((p) => person(p, '@' + esc(p.id))).join('') : '<div class="empty">Henüz takip eden yok</div>';
+	}
+}
+const stage = $('stage');
+function fit() { stage.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 1920)})`; }
+addEventListener('resize', fit); fit();
+setInterval(tick, 300); tick();
+</script>
+</body>
+</html>
