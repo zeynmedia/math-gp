@@ -84,12 +84,12 @@ async function tick() {
 	const c = a.card && a.current ? a.card : null;
 	const left = Math.max(0, Math.ceil((a.round_end || 0) - Date.now() / 1000));
 	const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-	const k = 'f' + (c ? c.id : '') + ':' + (a.queue || 0) + ':' + left;
+	const k = 'f' + (c ? c.id : '') + ':' + (a.queue || 0);
 	if (k === shown) return; shown = k;
 	s.className = c ? 'won' : '';
 	s.innerHTML = c
-		? `<small>Profiline bakıyoruz</small><div class="now">${av(c)}<div class="t" style="margin:0">${esc(c.name)}</div></div>`
-		: `<small>Takip et, çarka gir · her dakika 3 kişiye bakıyoruz</small><div class="t">Sonraki çark ${clock}</div><div class="q">${a.queue ? `bu turda ${a.queue} kişi` : 'bu tur henüz kimse yok, ilk sen ol'}</div>`;
+		? `<small>Profiline bakıyoruz${a.queue ? ` · ${a.queue} kişi bekliyor` : ''}</small><div class="now">${av(c)}<div class="t" style="margin:0">${esc(c.name)}</div></div>`
+		: `<small>Profiline bakmamızı ister misin?</small><div class="t">Takip et</div><div class="q">${a.queue > 1 ? `${a.queue} kişi bekliyor · çark seçiyor` : 'takip eden hemen açılıyor'}</div>`;
 }
 function fit() { s.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 300)})`; }
 addEventListener('resize', fit); fit();
