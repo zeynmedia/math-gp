@@ -186,6 +186,7 @@ def auto_loop():
     in the order they followed. Each profile opens by username, is looked at (scroll down/up), then back -- which
     returns to the screen the phone was on (the "Yeni takipçiler" list)."""
     next_idle_refresh = 0
+    done_count = 0
     while True:
         time.sleep(0.5)
         if not auto["on"]:
@@ -203,15 +204,30 @@ def auto_loop():
                 auto["current"] = ""
                 if time.time() >= next_idle_refresh:  # nobody waiting: refresh the list once in a while
                     if refresh_list():
-                        next_idle_refresh = time.time() + 30
+                        next_idle_refresh = time.time() + 8
                 continue
             auto["current"] = pick["id"]
             log("inceleniyor:", pick["id"])
             open_profile(pick["id"])
             time.sleep(0.8)
             review(auto["secs"])
-            adb("input", "keyevent", "4")  # back to the "Yeni takipçiler" list
-            time.sleep(0.5)
+            # back until the "Yeni takipçiler" list is on screen (a stray tap may have opened a video)
+            for _ in range(4):
+                adb("input", "keyevent", "4")
+                time.sleep(0.9)
+                if on_list(screen()):
+                    break
+            else:
+                auto["on"] = False
+                auto["note"] = "Telefon listeye dönemedi: Yeni takipçiler ekranını aç, Otomatik'e bas"
+                log(auto["note"])
+                continue
+            auto["note"] = ""
+            done_count += 1
+            if done_count % 3 == 0:  # now and then the viewers see the list refresh
+                refresh_list()
+            else:
+                time.sleep(1.0)  # the list stays on screen for a moment
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)
