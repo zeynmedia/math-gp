@@ -240,7 +240,7 @@ def phone_loop():
     """The phone stays on "Yeni takipçiler" and refreshes it every few seconds, so viewers see the list update."""
     while True:
         time.sleep(10)
-        if auto["on"] and auto.get("refresh") and (not auto["phone"] or not auto["card"] or auto["card"].get("waiting", 0) == 0):
+        if auto["on"] and auto.get("refresh") and not auto.get("current"):  # idle: keep refreshing too
             refresh_list()
 
 
@@ -376,7 +376,8 @@ def show(pick, waiting):
             if on_list(screen()):
                 break
         auto["current"] = ""
-        time.sleep(0.4)
+        refresh_list()  # back on "Yeni takipçiler": pull it down once so viewers see the list update
+        time.sleep(1.2)
     else:
         time.sleep(secs)
 
