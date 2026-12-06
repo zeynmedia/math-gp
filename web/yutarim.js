@@ -10,8 +10,9 @@ const params = new URLSearchParams(location.search);
 const WORLD = 3200, VW = 1080, VH = 1920, CX = 540, CY = 1080;
 const ROUND_S = Number(params.get('round') || 420), RESULT_S = 10;
 // the game ends when one cell gets this big (or holds most of the arena, or time runs out): it turns into a black hole
-const HOLE_MASS = Number(params.get('hole') || 6000), HOLE_MS = 7000, COLLAPSE_MS = 1400;
-const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20;
+// a cell this big covers the whole arena (radius ~ 45% of it): then it turns into a black hole and collapses
+const HOLE_MASS = Number(params.get('hole') || 21000), HOLE_MS = 8000, COLLAPSE_MS = 1400;
+const START_MASS = 45, MAX_MASS = 26000, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20;
 const HOST = (params.get('host') || 'evora.gp').replace(/^@/, '');   // the streamer's own cell is always in the arena
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
@@ -105,14 +106,14 @@ window.ttEvent = (e) => {
 		// every comment shows on screen: the text in a bubble over your cell, a big "+120", and a combo for
 		// commenting again within 4 s (x2 ... x5), so each one visibly counts
 		p.combo = now - (p.comboAt || 0) < 4000 ? Math.min(5, (p.combo || 1) + 1) : 1; p.comboAt = now;
-		const add = 12 * p.combo;
+		const add = 60 * p.combo;
 		grow(p, add); bumpCam(p); p.pulseAt = now;
 		const txt = String(e.text || '').trim();
 		if (txt) p.bubble = {text: txt.length > 22 ? txt.slice(0, 21) + '…' : txt, until: now + 2600};
 		popText(p, `+${score(add)}`, p.combo > 1 ? `KOMBO x${p.combo} 🔥` : '', p.combo > 1 ? '#ffc400' : '#3dff3d');
 	}
-	else if (e.type === 'share') { grow(p, 60); bumpCam(p); p.pulseAt = now; popText(p, `+${score(60)}`, 'PAYLAŞTI 🔗', '#3ea8ff'); }
-	else if (e.type === 'like') { const add = Math.min(40, 3 + (e.count || 1) * 3); grow(p, add); bumpCam(p); p.pulseAt = now; popText(p, `+${score(add)} ❤️`, '', '#ff4d6d'); }
+	else if (e.type === 'share') { grow(p, 250); bumpCam(p); p.pulseAt = now; popText(p, `+${score(250)}`, 'PAYLAŞTI 🔗', '#3ea8ff'); }
+	else if (e.type === 'like') { const add = Math.min(200, 15 + (e.count || 1) * 10); grow(p, add); bumpCam(p); p.pulseAt = now; popText(p, `+${score(add)} ❤️`, '', '#ff4d6d'); }
 	else if (e.type === 'follow') {
 		p.gold = true; grow(p, 300);
 		spotlight(name, 'TAKİP ETTİ!', '+300 · ALTIN hücre 🥇');
@@ -381,7 +382,7 @@ function updateCam(dt, now) {
 	if (mode === 'split' && (now > splitUntil || aliveN < 2)) { mode = 'single'; nextSplit = now + 22000 + Math.random() * 10000; }
 	if (mode === 'single' && now > singleUntil && now > nextSplit && aliveN >= 2) { mode = 'split'; splitKind = splitKind === 'v' ? 'h' : 'v'; splitUntil = now + 8000; }
 	for (const [c, o] of [[camA, camB], [camB, camA]]) if (!c.p?.alive || now > c.until) pickFor(c, o, now);
-	if (hole) { const f = Math.min(1, dt * 2); camA.x += (hole.x - camA.x) * f; camA.y += (hole.y - camA.y) * f; camA.z += (Math.max(0.2, 0.3 * 300 / Math.max(300, hole.r)) - camA.z) * Math.min(1, dt * 0.8); }
+	if (hole) { const f = Math.min(1, dt * 2); camA.x += (hole.x - camA.x) * f; camA.y += (hole.y - camA.y) * f; camA.z += (clamp(420 / Math.max(300, hole.r), 0.16, 0.6) - camA.z) * Math.min(1, dt * 0.8); }
 	else moveCam(camA, dt, mode === 'single' ? 1 : 0.75);
 	moveCam(camB, dt, 0.75);
 }
@@ -424,7 +425,8 @@ function hud() {
 		$('stage').classList.toggle('hsplit', mode === 'split' && splitKind === 'h');
 	}
 	const left = Math.max(0, Math.ceil((roundEnds - Date.now()) / 1000));
-	$('timer').innerHTML = `<b>ARENA [${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}]</b>${lastWinnerLine ? `<span>${lastWinnerLine}</span>` : ''}`;
+	const lead = top[0], pct = lead ? Math.min(99, Math.floor((massOf(lead) / HOLE_MASS) * 100)) : 0;
+	$('timer').innerHTML = `<b>🕳️ KARA DELİĞE %${pct}</b>${lastWinnerLine ? `<span>${lastWinnerLine}</span>` : ''}`;
 }
 
 // ---------------------------------------------------------------- black hole finale
@@ -434,8 +436,7 @@ function startHole(p) {
 	phase = 'hole';
 	const c = centre(p), m = massOf(p), big = biggest(p);
 	p.cells = [{...big, x: c.x, y: c.y, mass: m, r: radius(m)}];
-	hole = {p, x: c.x, y: c.y, r0: Math.max(120, radius(m) * 0.75), r: 0, t0: Date.now(), ate: 0};
-	hole.r = hole.r0;
+	hole = {p, x: c.x, y: c.y, R: radius(m), r0: radius(m), r: radius(m), t0: Date.now(), ate: 0};
 	mode = 'single'; singleUntil = Date.now() + HOLE_MS + COLLAPSE_MS + 500; singlePri = 9; setCam(camA, p, HOLE_MS + COLLAPSE_MS + 500);
 	const b = $('hole');
 	b.innerHTML = `${avHtml(p.name)}<div><b>🕳️ KARA DELİK!</b><span>${esc(p.name.slice(0, 18))} herkesi yutuyor</span></div>`;
@@ -451,8 +452,8 @@ function holeStep(dt) {
 		if (q >= 1) { flashAt = now; $('hole').classList.remove('show'); const p = hole.p; hole = null; endRound(p); }
 		return;
 	}
-	hole.r0 = Math.max(260, radius(massOf(hole.p)) * 0.7);
-	hole.r = hole.r0 * (0.6 + 0.4 * Math.min(1, k * 4)) * (1 + 0.04 * Math.sin(now * 0.02));
+	hole.r0 = hole.R * (1 - 0.72 * Math.pow(k, 1.4));   // the whole-map cell shrinks into itself
+	hole.r = hole.r0 * (1 + 0.03 * Math.sin(now * 0.02));
 	const G = 40 + k * k * k * 2600;
 	const pull = (o) => {
 		const dx = hole.x - o.x, dy = hole.y - o.y, d = Math.hypot(dx, dy) || 1;
@@ -460,21 +461,23 @@ function holeStep(dt) {
 		o.x += (dx / d) * sp - (dy / d) * sp * 0.55; o.y += (dy / d) * sp + (dx / d) * sp * 0.55;   // spiral in
 		return Math.hypot(hole.x - o.x, hole.y - o.y);
 	};
-	for (let i = pellets.length - 1; i >= 0; i--) if (pull(pellets[i]) < hole.r) pellets.splice(i, 1);
-	for (let i = blobs.length - 1; i >= 0; i--) if (pull(blobs[i]) < hole.r) blobs.splice(i, 1);
-	for (let i = viruses.length - 1; i >= 0; i--) { const v = viruses[i]; v.rot += dt * 4; if (pull(v) < hole.r) { viruses.splice(i, 1); hole.ate += 0.01; } }
+	const core = hole.r * 0.4;
+	for (let i = pellets.length - 1; i >= 0; i--) if (pull(pellets[i]) < core) pellets.splice(i, 1);
+	for (let i = blobs.length - 1; i >= 0; i--) if (pull(blobs[i]) < core) blobs.splice(i, 1);
+	for (let i = viruses.length - 1; i >= 0; i--) { const v = viruses[i]; v.rot += dt * 4; if (pull(v) < core) { viruses.splice(i, 1); hole.ate += 0.01; } }
 	for (const q of players.values()) {
 		if (!q.alive || q === hole.p) continue;
 		for (let i = q.cells.length - 1; i >= 0; i--) {
 			const c = q.cells[i], d = pull(c);
-			if (d < hole.r + c.r) { c.mass *= Math.pow(0.04, dt); c.r = radius(c.mass); }   // spaghettified on the way in
-			if (d < hole.r * 0.9 || c.mass < 4) { hole.p.cells[0].mass += c.mass; q.cells.splice(i, 1); hole.ate += 0.03; }
+			const core = hole.r * 0.4;
+			if (d < core + c.r) { c.mass *= Math.pow(0.04, dt); c.r = radius(c.mass); }   // spaghettified on the way in
+			if (d < core * 0.9 || c.mass < 4) { hole.p.cells[0].mass += c.mass; q.cells.splice(i, 1); hole.ate += 0.03; }
 		}
 		if (!q.cells.length) { q.alive = false; q.swallowed = true; }
 	}
 }
 function drawHole(t, front) {
-	const {x, y} = hole, r = hole.r, p = hole.p;
+	const {x, y} = hole, r = hole.r * 0.4, p = hole.p;
 	if (r < 1) return;
 	ctx.save(); ctx.translate(x, y);
 	if (!front) {
@@ -506,7 +509,7 @@ function checkHole(now) {
 	const alive = [...players.values()].filter((p) => p.alive);
 	if (!alive.length) return;
 	const top = alive.reduce((a, b) => (massOf(b) > massOf(a) ? b : a)), m = massOf(top), total = alive.reduce((s, p) => s + massOf(p), 0);
-	if (now >= roundEnds || m >= HOLE_MASS || (alive.length >= 3 && m >= 2500 && m >= total * 0.75)) startHole(top);
+	if (m >= HOLE_MASS) startHole(top);
 }
 
 // ---------------------------------------------------------------- rounds
@@ -650,3 +653,5 @@ if (params.get('demo')) {
 	setInterval(() => window.ttEvent({type: 'like', name: names[Math.floor(Math.random() * names.length)], count: 3}), 600);
 	setTimeout(() => window.ttEvent({type: 'gift', name: 'kral35', gift: 'Gül', diamonds: 5}), Number(params.get('giftAt') || 12000));
 }
+// test hook: ?boostAt=ms grows the host until the black hole triggers
+if (params.get('boostAt')) setTimeout(() => { const h = players.get(HOST); const iv = setInterval(() => { if (phase !== 'play') return clearInterval(iv); grow(h, HOLE_MASS / 40); }, 50); }, Number(params.get('boostAt')));
