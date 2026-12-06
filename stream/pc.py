@@ -241,8 +241,7 @@ def tiktok_reader(out: queue.Queue):
                 out.put(("__tt__", e, None))
                 try:  # stream/tiktok.log: proof that TikTok events arrive (gitignored)
                     with open(Path(__file__).with_name("tiktok.log"), "a", encoding="utf-8") as f:
-                        f.write(f"{time.strftime('%H:%M:%S')} {kind} {e['name']} {str(extra)[:60]}
-")
+                        f.write(f"{time.strftime('%H:%M:%S')} {kind} {e['name']} {str(extra)[:60]}\n")
                 except OSError:
                     pass
 
@@ -252,8 +251,7 @@ def tiktok_reader(out: queue.Queue):
             async def on_connect(ev):
                 log("TikTok bağlandı:", user)
                 with open(Path(__file__).with_name("tiktok.log"), "a", encoding="utf-8") as f:
-                    f.write(f"{time.strftime('%H:%M:%S')} BAGLANDI {user}
-")
+                    f.write(f"{time.strftime('%H:%M:%S')} BAGLANDI {user}\n")
 
             @client.on(CommentEvent)
             async def on_comment(ev):
