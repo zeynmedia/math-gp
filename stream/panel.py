@@ -1,3 +1,4 @@
+import re
 """Profile review panel: http://127.0.0.1:8770
 Lists the LIVE's commenters, gifters and followers; one click opens that viewer's TikTok profile on the phone over adb.
 Reads the TikTok username from stream/tiktok_user.txt (or MGP_TIKTOK)."""
@@ -112,6 +113,8 @@ def tiktok():
                 if p is not None:
                     with lock:
                         p["said_times"] = (p.get("said_times", []) + [time.time()])[-10:]
+                        if ASK_RE.search(tr_low(text)) and not p.get("asked"):  # "ben / bana bak / takip ettim" -> in line
+                            p["asked"] = time.time()
                 if p is not None:
                     guess(p, text, ts)
 
@@ -354,11 +357,17 @@ def new_gifter():
         return any(not p["seen"] and (p["coins"] >= GIFT_MIN or p.get("winner_at")) for p in people.values())
 
 
+STARTED = time.time()
 POOL_S = 60  # a follower waits at most a minute for their turn, then drops out: the line never piles up
 
 
-def pool_now():  # everyone who followed and hasn't been looked at, in the order they followed
-    return sorted([p for p in people.values() if not p["seen"] and p["follow"]], key=lambda p: p.get("followed", p["last"]))
+ASK_RE = re.compile(r"(^|[^a-z])(ben+|bana|bak|benim|banada|bende|takipettim|tkp|takip)")
+
+
+def pool_now():  # followers and people who asked ("ben", "bana bak"), in the order they came; asks before start don't count
+    def t(p):
+        return min(x for x in (p.get("followed") if p["follow"] else None, p.get("asked")) if x)
+    return sorted([p for p in people.values() if not p["seen"] and (p["follow"] or p.get("asked", 0) >= STARTED)], key=t)
 
 
 def viewers_now():
