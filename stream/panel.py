@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False}
+auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False, "words": False}
 lock = threading.Lock()
 
 
@@ -303,7 +303,7 @@ def game_loop():
 
 def guess(p, text, ts=0):
     with lock:
-        if game["solved_at"] or not game["word"]:
+        if not auto.get("words") or game["solved_at"] or not game["word"]:
             return
         if fold(text) != fold(game["word"]):
             return
