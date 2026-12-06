@@ -9,7 +9,7 @@
 	:root { --gold: #ffc400; --ink: #101014; }
 	* { box-sizing: border-box; margin: 0; padding: 0; }
 	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: 'Montserrat', sans-serif; color: #fff; }
-	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden; background: #0b0d16; }
+	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
 	#cv { position: absolute; inset: 0; }
 	img.av, span.av { border-radius: 50%; object-fit: cover; background: #3a3a48; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; flex: none; }
 	@keyframes bump { from { transform: scale(1.15); } }
@@ -18,22 +18,19 @@
 	#top b { display: block; font: 900 54px/1 'Montserrat'; white-space: nowrap; text-shadow: 0 4px 0 rgba(0,0,0,.5); }
 	#top span { display: block; margin-top: 8px; font: 800 28px 'Montserrat'; color: var(--gold); white-space: nowrap; }
 
-	/* scoreboard, classic list on the right */
-	#board { position: absolute; top: 350px; right: 24px; width: 380px; padding: 14px 16px; background: rgba(0,0,0,.45); border-radius: 18px; z-index: 4; }
-	#board h5 { font: 900 26px 'Montserrat'; text-align: center; margin-bottom: 6px; letter-spacing: 2px; }
-	#board .last { font: 800 20px 'Montserrat'; color: var(--gold); text-align: center; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.b { display: flex; align-items: center; gap: 10px; height: 44px; font: 800 24px 'Montserrat'; }
-	.b .i { width: 30px; text-align: right; opacity: .8; }
-	.b .av { width: 36px; height: 36px; border: 2px solid #fff; font-size: 16px; }
-	.b .n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.b .m { color: var(--gold); font-variant-numeric: tabular-nums; }
-	.b.top .n { color: var(--gold); }
+	/* scoreboard: plain list on the right, leader in red, last winner in gold on top */
+	#board { position: absolute; top: 440px; right: 20px; width: 330px; padding: 12px 14px; background: rgba(0,0,0,.35); z-index: 4; text-align: center; }
+	#board .last { font: 900 26px 'Montserrat'; color: var(--gold); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.b { font: 800 26px/1.45 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.b.top { color: #ff3b3b; }
 	/* who the camera is on */
-	#cam { position: absolute; top: 350px; left: 24px; display: flex; align-items: center; gap: 14px; padding: 8px 22px 8px 8px; background: rgba(0,0,0,.55); border-radius: 60px; z-index: 4; max-width: 620px; }
+	#cam { position: absolute; top: 440px; left: 20px; display: flex; align-items: center; gap: 14px; padding: 8px 22px 8px 8px; background: rgba(0,0,0,.55); border-radius: 60px; z-index: 4; max-width: 620px; }
 	#cam .av { width: 92px; height: 92px; border: 5px solid var(--gold); font-size: 40px; }
 	#cam small { display: block; font: 800 20px 'Montserrat'; color: var(--gold); letter-spacing: 2px; }
 	#cam b { display: block; font: 900 36px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 440px; }
-	#timer { position: absolute; top: 470px; left: 24px; padding: 6px 18px; background: rgba(0,0,0,.55); border-radius: 30px; font: 900 30px 'Montserrat'; z-index: 4; font-variant-numeric: tabular-nums; }
+	#timer { position: absolute; top: 340px; left: 0; right: 0; text-align: center; z-index: 4; pointer-events: none; }
+	#timer b { display: inline-block; padding: 2px 14px; background: rgba(255,255,255,.85); color: #1a1aff; font: 900 38px 'Montserrat'; }
+	#timer span { display: block; margin-top: 6px; font: 900 28px 'Montserrat'; color: #3dff3d; text-shadow: 0 2px 0 #000; }
 
 	/* "X ate Y" */
 	#feed { position: absolute; top: 880px; left: 30px; right: 30px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
@@ -63,7 +60,7 @@
 <body>
 <div id="stage">
 	<canvas id="cv" width="1080" height="1920"></canvas>
-	<div id="top"><b>YORUM YAZ, HÜCREN BÜYÜSÜN</b><span id="status">💬 yorum = BÜYÜ · ❤️ = BÜYÜ · ➕ takip +300 · 🌹 = DEV</span></div>
+	<div id="top"><b>YORUM YAZ, HÜCREN BÜYÜSÜN</b><span id="status">💬 yorum · ❤️ beğeni = BÜYÜ &nbsp; ➕ takip +300 &nbsp; 🌹 = DEV</span></div>
 	<div id="board"></div>
 	<div id="cam"></div>
 	<div id="timer"></div>

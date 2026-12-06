@@ -9,7 +9,7 @@
 const params = new URLSearchParams(location.search);
 const WORLD = 3200, VW = 1080, VH = 1920, CX = 540, CY = 1080;
 const ROUND_S = Number(params.get('round') || 600), RESULT_S = 10;
-const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1100, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 16, BOTS_MIN = 10;
+const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 24, VIRUS_MASS = 100, MAX_PIECES = 20, BOTS_MIN = 10;
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
@@ -27,10 +27,11 @@ const COLORS = ['#e5484d', '#3e8cff', '#2fbf71', '#ff9f1a', '#a463f2', '#12b3c9'
 const BOT_NAMES = ['Kırmızı', 'Mavi', 'Yeşil', 'Turuncu', 'Mor', 'Turkuaz', 'Pembe', 'Fıstık', 'Sarı', 'Mercan', 'Lacivert', 'Bordo'];
 const players = new Map();
 let pellets = [], viruses = [], blobs = [];   // blobs: ejected mass
+let lastWinnerLine = '';
 let round = 1, roundEnds = Date.now() + ROUND_S * 1000, phase = 'play', lastWinner = null, leaderName = null;
 
 function colorOf(name) { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
-const newPellet = () => ({x: rand(10, WORLD - 10), y: rand(10, WORLD - 10), c: COLORS[Math.floor(Math.random() * COLORS.length)], r: rand(7, 11)});
+const newPellet = () => ({x: rand(10, WORLD - 10), y: rand(10, WORLD - 10), c: COLORS[Math.floor(Math.random() * COLORS.length)], r: rand(5, 8)});
 function freeSpot(r) {
 	for (let k = 0; k < 40; k++) {
 		const x = rand(r + 40, WORLD - r - 40), y = rand(r + 40, WORLD - r - 40);
@@ -50,6 +51,7 @@ function player(name, bot = false) {
 }
 function setAvatar(p, url) { if (url && url !== p.avatar) { p.avatar = url; p.img = new Image(); p.img.referrerPolicy = 'no-referrer'; p.img.src = url; } }
 const massOf = (p) => p.cells.reduce((s, c) => s + c.mass, 0);
+const score = (m) => Math.round(m * 10).toLocaleString('tr');
 const biggest = (p) => p.cells.reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
 const centre = (p) => { let x = 0, y = 0, m = 0; for (const c of p.cells) { x += c.x * c.mass; y += c.y * c.mass; m += c.mass; } return m ? {x: x / m, y: y / m} : null; };
 function balanceBots() {
@@ -283,7 +285,7 @@ function updateCam(dt, now) {
 	if (!camP?.alive) return;
 	const c = centre(camP); if (!c) return;
 	let maxD = 0; for (const k of camP.cells) maxD = Math.max(maxD, Math.hypot(k.x - c.x, k.y - c.y) + k.r);
-	const z = clamp(380 / Math.pow(Math.max(40, maxD), 0.82), 0.16, 1.35);
+	const z = clamp(260 / Math.pow(Math.max(40, maxD), 0.8), 0.14, 1.0);
 	const f = Math.min(1, dt * 3);
 	cam.x += (c.x - cam.x) * f; cam.y += (c.y - cam.y) * f; cam.z += (z - cam.z) * Math.min(1, dt * 1.5);
 }
@@ -311,16 +313,16 @@ function spotlight(name, title, sub) {
 }
 let lastBoard = '', lastCam = '';
 function hud() {
-	const top = [...players.values()].filter((p) => p.alive).sort((a, b) => massOf(b) - massOf(a)).slice(0, 8);
-	const html = `<h5>SKOR</h5>${lastWinner ? `<div class="last">👑 son kral: ${esc(lastWinner.slice(0, 18))}</div>` : ''}` +
-		top.map((p, i) => `<div class="b${i === 0 ? ' top' : ''}"><span class="i">${i + 1}.</span>${avHtml(p.name)}<span class="n">${esc(p.name.slice(0, 13))}</span><span class="m">${Math.round(massOf(p))}</span></div>`).join('');
+	const top = [...players.values()].filter((p) => p.alive).sort((a, b) => massOf(b) - massOf(a)).slice(0, 12);
+	const html = `${lastWinner ? `<div class="last">${esc(lastWinner.slice(0, 18))}</div>` : ''}` +
+		top.map((p, i) => `<div class="b${i === 0 ? ' top' : ''}">${i + 1}. ${esc(p.name.slice(0, 16))}</div>`).join('');
 	if (html !== lastBoard) { $('board').innerHTML = html; lastBoard = html; }
 	const k = top[0];
 	if (k && k.name !== leaderName) { if (!k.bot && massOf(k) > 300) emit('ag_king', {user: k.name}); leaderName = k.name; }
 	const ch = camP ? `${avHtml(camP.name)}<div><small>📷 KAMERA</small><b>${esc(camP.name.slice(0, 18))}</b></div>` : '';
 	if (ch !== lastCam) { $('cam').innerHTML = ch; lastCam = ch; }
 	const left = Math.max(0, Math.ceil((roundEnds - Date.now()) / 1000));
-	$('timer').textContent = `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+	$('timer').innerHTML = `<b>ARENA [${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}]</b>${lastWinnerLine ? `<span>${lastWinnerLine}</span>` : ''}`;
 }
 
 // ---------------------------------------------------------------- rounds
@@ -330,7 +332,7 @@ function endRound() {
 	const w = $('win');
 	if (top.length) {
 		const [first, ...rest] = top;
-		lastWinner = first.name;
+		lastWinner = first.name; lastWinnerLine = `KAZANAN ${esc(first.name.slice(0, 18))} SKOR ${score(massOf(first))}`;
 		w.innerHTML = `<h3>👑 OYUNUN KRALI</h3><div class="first">${avHtml(first.name)}</div><h1>${esc(first.name.slice(0, 22))}</h1>
 			<div class="rest">${rest.map((p, i) => `<div>${avHtml(p.name)}<span>${i + 2}. ${esc(p.name.slice(0, 14))}</span></div>`).join('')}</div>
 			<div class="next">Yeni oyun başlıyor · yorum yaz, sen de gir!</div>`;
@@ -359,7 +361,7 @@ function drawVirus(v) {
 	const n = Math.max(20, Math.round(v.r / 3));
 	ctx.beginPath();
 	for (let i = 0; i <= n * 2; i++) { const a = v.rot + (i / (n * 2)) * TAU, rr = i % 2 ? v.r : v.r * 1.08; ctx.lineTo(v.x + Math.cos(a) * rr, v.y + Math.sin(a) * rr); }
-	ctx.closePath(); ctx.fillStyle = 'rgba(51,204,51,.85)'; ctx.fill(); ctx.lineWidth = 6 / cam.z * 0.5; ctx.strokeStyle = '#1f8f1f'; ctx.stroke();
+	ctx.closePath(); ctx.fillStyle = '#33ff33'; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 4 / cam.z; ctx.strokeStyle = '#22bb22'; ctx.stroke();
 }
 function drawCell(c, t) {
 	const p = c.p, {x, y, r} = c;
@@ -369,7 +371,9 @@ function drawCell(c, t) {
 	ctx.closePath();
 	ctx.fillStyle = p.color; ctx.fill();
 	if (p.img?.complete && p.img.naturalWidth) { ctx.save(); ctx.clip(); ctx.drawImage(p.img, x - r, y - r, 2 * r, 2 * r); ctx.restore(); }
-	ctx.lineWidth = Math.max(4 / cam.z, r * 0.07); ctx.strokeStyle = p.gold ? '#ffc400' : shade(p.color); ctx.stroke();
+	const photo = p.img?.complete && p.img.naturalWidth;
+	ctx.lineWidth = p.gold ? Math.max(5 / cam.z, r * 0.06) : photo ? Math.max(2.5 / cam.z, r * 0.025) : Math.max(4 / cam.z, r * 0.07);
+	ctx.strokeStyle = p.gold ? '#ffc400' : photo ? '#fff' : shade(p.color); ctx.stroke();
 	const sr = r * cam.z;
 	if (sr > 14) {
 		const fs = clamp(r * 0.32, 12 / cam.z, 400);
@@ -377,23 +381,18 @@ function drawCell(c, t) {
 		ctx.lineWidth = fs * 0.16; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
 		const label = (p.name === leaderName && c === biggest(p) ? '👑 ' : '') + p.name.slice(0, 14);
 		ctx.strokeText(label, x, y); ctx.fillText(label, x, y);
-		if (sr > 34) { ctx.font = `800 ${fs * 0.55}px Montserrat`; const m = String(Math.round(c.mass)); ctx.strokeText(m, x, y + fs * 0.85); ctx.fillText(m, x, y + fs * 0.85); }
+		if (sr > 34) { ctx.font = `800 ${fs * 0.55}px Montserrat`; const m = score(c.mass); ctx.strokeText(m, x, y + fs * 0.85); ctx.fillText(m, x, y + fs * 0.85); }
 	}
 }
 function draw(t) {
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
-	ctx.fillStyle = '#05060b'; ctx.fillRect(0, 0, VW, VH);
+	ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
 	ctx.setTransform(cam.z, 0, 0, cam.z, CX - cam.x * cam.z, CY - cam.y * cam.z);
 	const x0 = cam.x - CX / cam.z, x1 = cam.x + (VW - CX) / cam.z, y0 = cam.y - CY / cam.z, y1 = cam.y + (VH - CY) / cam.z;
 	const inView = (x, y, r) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
-	// arena floor and grid
-	ctx.fillStyle = '#10131f'; ctx.fillRect(0, 0, WORLD, WORLD);
-	ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 2 / cam.z;
-	ctx.beginPath();
-	for (let gx = Math.max(0, Math.floor(x0 / 50) * 50); gx <= Math.min(WORLD, x1); gx += 50) { ctx.moveTo(gx, Math.max(0, y0)); ctx.lineTo(gx, Math.min(WORLD, y1)); }
-	for (let gy = Math.max(0, Math.floor(y0 / 50) * 50); gy <= Math.min(WORLD, y1); gy += 50) { ctx.moveTo(Math.max(0, x0), gy); ctx.lineTo(Math.min(WORLD, x1), gy); }
-	ctx.stroke();
-	ctx.strokeStyle = 'rgba(229,72,77,.6)'; ctx.lineWidth = 8 / cam.z; ctx.strokeRect(0, 0, WORLD, WORLD);
+	// plain black floor; a faint border marks the arena edge
+	ctx.fillStyle = '#000'; ctx.fillRect(0, 0, WORLD, WORLD);
+	ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 6 / cam.z; ctx.strokeRect(0, 0, WORLD, WORLD);
 	for (const pl of pellets) if (inView(pl.x, pl.y, pl.r)) { ctx.fillStyle = pl.c; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.r, 0, TAU); ctx.fill(); }
 	for (const b of blobs) if (inView(b.x, b.y, 40)) { ctx.fillStyle = b.c; ctx.beginPath(); ctx.arc(b.x, b.y, radius(b.mass), 0, TAU); ctx.fill(); ctx.strokeStyle = shade(b.c); ctx.lineWidth = 4; ctx.stroke(); }
 	const cells = [];
@@ -402,12 +401,7 @@ function draw(t) {
 	for (const c of cells) if (c.mass <= VIRUS_MASS * 1.3) drawCell(c, t);
 	for (const v of viruses) if (inView(v.x, v.y, v.r * 1.1)) drawVirus(v);
 	for (const c of cells) if (c.mass > VIRUS_MASS * 1.3) drawCell(c, t);
-	// minimap, bottom right above TikTok's buttons area
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
-	const mx = 24, my = 1130, ms = 220, k = ms / WORLD;
-	ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(mx, my, ms, ms); ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = 2; ctx.strokeRect(mx, my, ms, ms);
-	for (const p of players.values()) if (p.alive) for (const c of p.cells) { ctx.fillStyle = p === camP ? '#ffc400' : p.bot ? 'rgba(255,255,255,.35)' : p.color; ctx.beginPath(); ctx.arc(mx + c.x * k, my + c.y * k, Math.max(2.5, c.r * k), 0, TAU); ctx.fill(); }
-	ctx.strokeStyle = '#fff'; ctx.strokeRect(mx + x0 * k, my + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
 }
 function confetti() {
 	const c = $('confetti'), x = c.getContext('2d');
