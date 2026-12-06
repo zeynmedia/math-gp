@@ -110,6 +110,9 @@ def tiktok():
                 ts = int(getattr(common, "create_time", 0) or 0)  # when it was written (ms), not when it reached us
                 p = touch(ev.user, comments=1, said=text[:60], said_at=time.time())
                 if p is not None:
+                    with lock:
+                        p["said_times"] = (p.get("said_times", []) + [time.time()])[-10:]
+                if p is not None:
                     guess(p, text, ts)
 
             @c.on(FollowEvent)
@@ -334,6 +337,7 @@ def decide():
     log("bildi:", p["id"], game["word"])
 
 
+ACTIVE_N, ACTIVE_S = 3, 30  # a follower is looked at after 3 comments within 30 seconds
 GIFT_MIN = 100  # coins: a gift this big goes on screen at once (a rose is 1)
 
 
@@ -356,8 +360,8 @@ def auto_loop():
                 rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
                 # follow + a comment in the last minute = still watching; someone who followed and left is skipped
                 # (not lost: a new comment puts them back in line)
-                active = time.time() - 60
-                fol = sorted([p for p in un if p["follow"] and p.get("said_at", 0) >= active], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
+                active = time.time() - ACTIVE_S
+                fol = sorted([p for p in un if p["follow"] and sum(t >= active for t in p.get("said_times", [])) >= ACTIVE_N], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True

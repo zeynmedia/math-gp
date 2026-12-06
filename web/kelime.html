@@ -35,7 +35,7 @@ async function tick() {
 			: `<small>${esc(g.warn)} doğru bildi ama takip etmiyor</small><div class="l" style="letter-spacing:0;font-size:76px">Takip et, tekrar yaz</div><div class="m">${esc(g.mask)}</div>`)
 		: g.solved_at && g.last
 		? `<small>Bildi · profiline bakıyoruz</small><div class="l">${esc(g.last.name)}</div><div class="m">${esc(g.mask)}</div>`
-		: `<small>Takip et + yorum yaz, profiline bakalım · kelimeyi bilen öne geçer · ipucu: ${esc(g.hint)}</small><div class="l">${esc(g.letters)}</div><div class="m">${esc(g.mask)}</div>`;
+		: `<small>Takip et + 3 yorum yaz, profiline bakalım · kelimeyi bilen öne geçer · ipucu: ${esc(g.hint)}</small><div class="l">${esc(g.letters)}</div><div class="m">${esc(g.mask)}</div>`;
 }
 function fit() { document.getElementById('s').style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 300)})`; }
 addEventListener('resize', fit); fit();
