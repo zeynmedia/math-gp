@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 5, "current": "", "note": ""}
+auto = {"on": True, "secs": 3, "current": "", "note": ""}
 lock = threading.Lock()
 
 
