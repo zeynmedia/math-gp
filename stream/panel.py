@@ -375,7 +375,7 @@ def auto_loop():
                     win = random.choice(fol)
                     others = [p for p in fol if p is not win]
                     random.shuffle(others)
-                    spin = {"at": time.time(), "winner": win["id"], "names": [{"id": p["id"], "name": p["name"], "avatar": p.get("avatar", "")} for p in others[:11] + [win]]}
+                    spin = {"at": time.time(), "winner": win["id"], "names": [{"id": p["id"], "name": p["name"], "avatar": p.get("avatar", ""), "coins": p.get("coins", 0)} for p in others[:11] + [win]]}
                     fol = [win]
                 pick = (rich or fol or [None])[0]
                 if pick:

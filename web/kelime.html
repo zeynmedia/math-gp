@@ -23,6 +23,19 @@
 	.reel { position: relative; width: 1080px; height: 190px; margin-top: 10px; }
 	.reel .track { position: absolute; top: 15px; left: 0; display: flex; gap: 30px; will-change: transform; }
 	.reel .track .av { width: 160px; height: 160px; font-size: 64px; }
+	/* gift frames */
+	.fr { position: relative; flex: none; border-radius: 50%; padding: 11px; isolation: isolate; }
+	.fr .av { box-shadow: 0 0 0 4px #1c1c1e; }
+	.fr b { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); font-size: 22px; font-weight: 700; padding: 2px 12px; border-radius: 20px; background: #000; color: #fff; white-space: nowrap; }
+	.fr.t1 { background: linear-gradient(135deg, #e3a06b, #8a4b25); }
+	.fr.t2 { background: linear-gradient(135deg, #f2f4f8, #8e96a8); box-shadow: 0 0 18px rgba(220,225,235,.5); }
+	.fr.t3 { background: linear-gradient(135deg, #ffe46b, #ffb300, #fff1a8); box-shadow: 0 0 30px rgba(255,200,0,.75); animation: glow 1.2s ease-in-out infinite; }
+	.fr.t4 { box-shadow: 0 0 44px rgba(191,90,242,.95); animation: glow .8s ease-in-out infinite; }
+	.fr.t4::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: conic-gradient(#ff2d55, #ff9f0a, #ffd60a, #30d158, #0a84ff, #bf5af2, #ff2d55); animation: spin 2s linear infinite; }
+	.fr.t3 b { background: #ffd60a; color: #000; } .fr.t4 b { background: #bf5af2; }
+	@keyframes glow { 50% { filter: brightness(1.35); } }
+	@keyframes spin { to { transform: rotate(360deg); } }
+	.reel .track .fr .av { width: 138px; height: 138px; }
 	.reel::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 196px; transform: translateX(-50%); border: 6px solid #ffd60a; border-radius: 100px; }
 </style>
 </head>
@@ -31,7 +44,12 @@
 <script>
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const initials = (n) => (String(n).replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') || '?').toUpperCase();
-const av = (p) => p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<div class="av">${esc(initials(p.name || p.id))}</div>`;
+// gift tier frame: 1+ rose (bronze), 10+ silver, 100+ gold, 1000+ diamond
+const tier = (c) => !c ? '' : c >= 1000 ? 't4' : c >= 100 ? 't3' : c >= 10 ? 't2' : 't1';
+const av = (p) => {
+	const t = tier(p.coins || 0), img = p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<div class="av">${esc(initials(p.name || p.id))}</div>`;
+	return t ? `<div class="fr ${t}">${img}<b>${p.coins}</b></div>` : img;
+};
 let shown = '', spun = 0;
 const s = document.getElementById('s');
 
