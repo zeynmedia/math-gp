@@ -99,9 +99,18 @@ def tiktok():
             @c.on(CommentEvent)
             async def _m(ev):
                 text = (getattr(ev, "comment", "") or "")
+                common = getattr(ev, "common", None)
+                mid = getattr(common, "msg_id", 0) or 0
+                if mid and mid in seen_msgs:  # TikTok sometimes delivers the same comment twice
+                    return
+                if mid:
+                    seen_msgs.add(mid)
+                    if len(seen_msgs) > 5000:
+                        seen_msgs.clear()
+                ts = int(getattr(common, "create_time", 0) or 0)  # when it was written (ms), not when it reached us
                 p = touch(ev.user, comments=1, said=text[:60])
                 if p is not None:
-                    guess(p, text)
+                    guess(p, text, ts)
 
             @c.on(FollowEvent)
             async def _f(ev):
@@ -242,7 +251,8 @@ try:  # stream/kelimeler.txt: "kelime;ipucu" per line, overrides the built-in li
         WORDS = [(w.strip().lower(), h.strip()) for w, h in _w]
 except OSError:
     pass
-game = {"word": "", "hint": "", "letters": "", "open": [], "since": 0, "winners": [], "last": None, "solved_at": 0}
+seen_msgs = set()
+game = {"cands": {}, "decide_at": 0, "word": "", "hint": "", "letters": "", "open": [], "since": 0, "winners": [], "last": None, "solved_at": 0}
 
 
 def tr_low(t):
@@ -278,6 +288,8 @@ def game_loop():
     while True:
         time.sleep(1)
         with lock:
+            if game["decide_at"] and time.time() >= game["decide_at"] and game["cands"]:
+                decide()
             if game["solved_at"] and time.time() - game["solved_at"] > 6:
                 game["solved_at"] = 0
                 new_word()
@@ -286,7 +298,7 @@ def game_loop():
                 game["open"].append(random.choice(closed))
 
 
-def guess(p, text):
+def guess(p, text, ts=0):
     with lock:
         if game["solved_at"] or not game["word"]:
             return
@@ -299,6 +311,20 @@ def guess(p, text):
             game["warn"] = {"name": p["name"], "at": time.time(), "kind": "follow"}
             log("bildi ama takip etmiyor:", p["id"])
             return
+        # TikTok delivers comments in batches, out of order: collect the correct ones for 2 s, then the earliest written wins
+        if p["id"] not in game["cands"]:
+            game["cands"][p["id"]] = (ts or int(time.time() * 1000), len(game["cands"]), p)
+        if not game["decide_at"]:
+            game["decide_at"] = time.time() + 2.0
+        log("doğru:", p["id"], ts)
+
+
+def decide():
+    """Called from game_loop with the lock held."""
+    ts, _, p = min(game["cands"].values(), key=lambda x: (x[0], x[1]))
+    game["cands"] = {}
+    game["decide_at"] = 0
+    if True:
         game["winners"].append(p["id"])
         game["solved_at"] = time.time()
         game["last"] = {"id": p["id"], "name": p["name"], "avatar": p.get("avatar", ""), "word": game["word"]}
