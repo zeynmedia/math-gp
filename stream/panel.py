@@ -358,6 +358,7 @@ def new_gifter():
 
 
 STARTED = time.time()
+LIST_HOLD = 3.0  # seconds on the refreshed "Yeni takipçiler" list after every profile
 POOL_S = 60  # a follower waits at most a minute for their turn, then drops out: the line never piles up
 
 
@@ -395,10 +396,8 @@ def show(pick, waiting):
             if on_list(screen()):
                 break
         auto["current"] = ""
-        auto["shown_n"] = auto.get("shown_n", 0) + 1
-        if auto["shown_n"] % 3 == 0:  # every 3rd profile: pull "Yeni takipçiler" down once
-            refresh_list()
-        time.sleep(0.4)
+        refresh_list()  # back on "Yeni takipçiler": pull it down so newcomers see their own name appear
+        time.sleep(LIST_HOLD)  # the list is the main screen: it stays a few seconds between profiles
     else:
         time.sleep(secs)
 
