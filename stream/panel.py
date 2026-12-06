@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": True}
+auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": True, "followers": False}
 lock = threading.Lock()
 
 
@@ -309,7 +309,7 @@ def auto_loop():
             with lock:
                 un = [p for p in people.values() if not p["seen"]]
                 rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
-                fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"]))
+                fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []  # off: only word winners (and 100+ gifts)
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
