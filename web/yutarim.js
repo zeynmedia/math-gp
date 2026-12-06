@@ -9,7 +9,8 @@
 const params = new URLSearchParams(location.search);
 const WORLD = 3200, VW = 1080, VH = 1920, CX = 540, CY = 1080;
 const ROUND_S = Number(params.get('round') || 600), RESULT_S = 10;
-const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20, BOTS_MIN = 10;
+const START_MASS = 45, MAX_MASS = 22500, PELLETS = 1300, VIRUSES = 18, VIRUS_MASS = 100, MAX_PIECES = 20;
+const HOST = (params.get('host') || 'evora.gp').replace(/^@/, '');   // the streamer's own cell is always in the arena
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
@@ -54,13 +55,11 @@ const massOf = (p) => p.cells.reduce((s, c) => s + c.mass, 0);
 const score = (m) => Math.round(m * 10).toLocaleString('tr');
 const biggest = (p) => p.cells.reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
 const centre = (p) => { let x = 0, y = 0, m = 0; for (const c of p.cells) { x += c.x * c.mass; y += c.y * c.mass; m += c.mass; } return m ? {x: x / m, y: y / m} : null; };
+// no bots: the only house cell is the streamer's, so the arena is never empty
 function balanceBots() {
-	const humans = [...players.values()].filter((p) => !p.bot && p.alive).length;
-	const want = Math.max(0, BOTS_MIN - humans);
-	const bots = () => [...players.values()].filter((p) => p.bot && p.alive);
-	for (let i = 0; bots().length < want && i < BOT_NAMES.length; i++) { const b = player('🤖 ' + BOT_NAMES[i], true); if (!b.alive) spawn(b, rand(40, 200)); }
-	let alive = bots();
-	while (alive.length > want) { alive.sort((a, b) => massOf(a) - massOf(b)); const b = alive.shift(); b.alive = false; b.cells = []; }
+	for (const p of players.values()) if (p.bot && p.alive) { p.alive = false; p.cells = []; }
+	const h = player(HOST);
+	if (!h.alive) spawn(h, START_MASS * 3);
 }
 function setupArena() {
 	pellets = Array.from({length: PELLETS}, newPellet);
@@ -71,8 +70,9 @@ function setupArena() {
 // ---------------------------------------------------------------- viewers
 window.ttEvent = (e) => {
 	if (phase !== 'play') return;
-	const name = String(e.name || e.id || 'izleyici');
+	const name = String(e.id || '').replace(/^@/, '') === HOST || e.type === 'host' ? HOST : String(e.name || e.id || 'izleyici');
 	const p = player(name); setAvatar(p, e.avatar);
+	if (e.type === 'host') return;
 	if (!p.alive) {
 		spawn(p, p.gold ? START_MASS + 80 : START_MASS);
 		feed(name, p.ever ? 'geri döndü! 🔁' : 'arenaya girdi! 🟢'); p.ever = true;
@@ -136,41 +136,56 @@ function eject(p, n) {
 }
 
 // ---------------------------------------------------------------- brains
+// Plays like a person: hunt the best edible cell in sight and split onto it when it is in reach, run from anything
+// that can eat you, and when there is nothing to hunt, farm the green spikes (feed them, then pop/eat them for mass).
 function think(p, now) {
 	if (!p.alive || now < p.nextThink) return;
-	p.nextThink = now + 160 + Math.random() * 120;
-	if (now < p.steerUntil) return;
+	p.nextThink = now + 120 + Math.random() * 80;
 	const me = biggest(p); if (!me) return;
 	const ctr = centre(p);
 	const smallest = p.cells.reduce((a, c) => Math.min(a, c.mass), Infinity);
-	let fx = 0, fy = 0, prey = null, preyScore = 0;
+	let fx = 0, fy = 0, prey = null, preyScore = 0, danger = 0;
 	for (const q of players.values()) {
 		if (q === p || !q.alive) continue;
 		for (const o of q.cells) {
 			const dx = o.x - ctr.x, dy = o.y - ctr.y, d = Math.hypot(dx, dy) || 1;
-			if (o.mass > smallest * 1.3 && d < o.r + 650) { const w = (o.mass / smallest) / (d * d) * 2e5; fx -= (dx / d) * w; fy -= (dy / d) * w; }
-			else if (o.mass * 1.3 < me.mass && d < 800) { const s = o.mass / d; if (s > preyScore) { preyScore = s; prey = o; } }
+			if (o.mass > smallest * 1.25) {
+				const reach = o.r + (o.mass > smallest * 2.6 ? o.r * 2.5 + 250 : 200);   // big ones can split onto you from far
+				if (d < reach + 150) { const w = (1 - d / (reach + 150)) * (o.mass / smallest); fx -= (dx / d) * w; fy -= (dy / d) * w; danger = Math.max(danger, w); }
+			} else if (o.mass * 1.25 < me.mass && d < 1500) {
+				const s = o.mass / Math.pow(d, 1.2);
+				if (s > preyScore) { preyScore = s; prey = o; }
+			}
 		}
 	}
-	if (me.mass > 130) for (const v of viruses) {
-		const dx = v.x - me.x, dy = v.y - me.y, d = Math.hypot(dx, dy) || 1;
-		if (d < me.r + 220) { fx -= (dx / d) * 60; fy -= (dy / d) * 60; }
-	}
 	let tx, ty;
-	if (Math.hypot(fx, fy) > 3) { tx = ctr.x + fx * 80; ty = ctr.y + fy * 80; }
-	else if (prey) {
-		tx = prey.x; ty = prey.y;
-		// a hunter close enough splits onto its prey, like a real player would
+	if (danger > 0.35) {
+		const n = Math.hypot(fx, fy) || 1; tx = ctr.x + (fx / n) * 700; ty = ctr.y + (fy / n) * 700;
+		// cornered against a wall: slide along it instead of pushing into it
+		if (tx < me.r || tx > WORLD - me.r) ty += (ty > ctr.y ? 1 : -1) * 500;
+		if (ty < me.r || ty > WORLD - me.r) tx += (tx > ctr.x ? 1 : -1) * 500;
+	} else if (prey) {
+		// lead the target a little, like a person aiming at where it is going
+		tx = prey.x + (prey.x - (prey.px ?? prey.x)) * 6; ty = prey.y + (prey.y - (prey.py ?? prey.y)) * 6;
 		const d = Math.hypot(prey.x - me.x, prey.y - me.y);
-		if (!p.bot || Math.random() < 0.5) if (prey.mass * 2.6 < me.mass && d < me.r * 2.6 + 120 && p.cells.length < 4 && now - (p.lastSplit || 0) > 4000) { p.lastSplit = now; p.target = {x: tx, y: ty}; splitAttack(p); return; }
+		if (prey.mass * 2.6 < me.mass && d < me.r * 3 + 260 && p.cells.length < 6 && now - (p.lastSplit || 0) > 2500) { p.lastSplit = now; p.target = {x: tx, y: ty}; splitAttack(p); return; }
+	} else if (me.mass > 220 && viruses.length) {
+		// farm: feed the nearest spike until it is fat, then eat it
+		let v = null, vd = 1e9;
+		for (const x of viruses) { const d = Math.hypot(x.x - me.x, x.y - me.y); if (d < vd) { vd = d; v = x; } }
+		tx = v.x; ty = v.y;
+		if (v.mass < VIRUS_MASS * 1.8 && vd < me.r + v.r + 420 && vd > me.r + v.r + 40 && now - (p.lastEject || 0) > 350) {
+			p.target = {x: v.x, y: v.y}; p.lastEject = now; eject(p, 1);
+			tx = me.x; ty = me.y;   // hold position while feeding
+		}
 	} else {
 		let bp = null, bd = 1e9;
-		for (let i = 0; i < pellets.length; i += 3) { const pl = pellets[i], d = Math.hypot(pl.x - ctr.x, pl.y - ctr.y); if (d < bd) { bd = d; bp = pl; } }
-		p.wander += rand(-0.5, 0.5);
-		tx = bp ? bp.x + Math.cos(p.wander) * 80 : ctr.x + Math.cos(p.wander) * 400;
-		ty = bp ? bp.y + Math.sin(p.wander) * 80 : ctr.y + Math.sin(p.wander) * 400;
+		for (let i = 0; i < pellets.length; i += 2) { const pl = pellets[i], d = Math.hypot(pl.x - ctr.x, pl.y - ctr.y); if (d < bd) { bd = d; bp = pl; } }
+		p.wander += rand(-0.4, 0.4);
+		tx = bp ? bp.x + Math.cos(p.wander) * 60 : ctr.x + Math.cos(p.wander) * 400;
+		ty = bp ? bp.y + Math.sin(p.wander) * 60 : ctr.y + Math.sin(p.wander) * 400;
 	}
-	p.target = {x: clamp(tx, me.r, WORLD - me.r), y: clamp(ty, me.r, WORLD - me.r)};
+	p.target = {x: clamp(tx, me.r * 0.5, WORLD - me.r * 0.5), y: clamp(ty, me.r * 0.5, WORLD - me.r * 0.5)};
 }
 
 // ---------------------------------------------------------------- physics
@@ -199,6 +214,7 @@ function update(dt, now) {
 	}
 	const all = [];
 	for (const p of players.values()) if (p.alive) for (const c of p.cells) all.push(c);
+	for (const c of all) { c.px = c.lx ?? c.x; c.py = c.ly ?? c.y; c.lx = c.x; c.ly = c.y; }
 	// pellets and ejected blobs
 	for (const c of all) {
 		for (let i = pellets.length - 1; i >= 0; i--) { const pl = pellets[i]; if (Math.abs(pl.x - c.x) < c.r && Math.abs(pl.y - c.y) < c.r && Math.hypot(pl.x - c.x, pl.y - c.y) < c.r) { c.mass += 1; pellets.splice(i, 1); } }
@@ -213,8 +229,8 @@ function update(dt, now) {
 		for (let i = blobs.length - 1; i >= 0; i--) {
 			const b = blobs[i];
 			if (Math.hypot(b.x - v.x, b.y - v.y) < v.r) {
-				blobs.splice(i, 1); v.fed++;
-				if (v.fed >= 7 && viruses.length < VIRUSES * 2) { v.fed = 0; const a = Math.atan2(b.vy, b.vx); viruses.push({x: v.x, y: v.y, mass: VIRUS_MASS, r: v.r, fed: 0, rot: 0, vx: Math.cos(a) * 1400, vy: Math.sin(a) * 1400}); }
+				blobs.splice(i, 1); v.mass += b.mass; v.r = radius(v.mass);
+				if (v.mass >= VIRUS_MASS * 2.2 && viruses.length < VIRUSES * 2) { v.mass = VIRUS_MASS; v.r = radius(v.mass); const a = Math.atan2(b.vy, b.vx); viruses.push({x: v.x, y: v.y, mass: VIRUS_MASS, r: radius(VIRUS_MASS), fed: 0, rot: 0, vx: Math.cos(a) * 1400, vy: Math.sin(a) * 1400}); }
 			}
 		}
 	}
@@ -258,7 +274,7 @@ function died(victim, eater) {
 	victim.alive = false; victim.cells = [];
 	if (!victim.bot || !eater.bot) { eatFeed(eater.name, victim.name); emit('ag_eat', {eater: eater.name, eaten: victim.name, eaterBot: eater.bot, eatenBot: victim.bot}); }
 	if (!eater.bot) camOn(eater, 3500, 1); else if (!victim.bot) camOn(eater, 3000);
-	if (victim.bot) setTimeout(balanceBots, 3000);
+	if (victim.name === HOST) setTimeout(balanceBots, 3000);
 }
 
 // ---------------------------------------------------------------- cameras
@@ -267,7 +283,7 @@ function died(victim, eater) {
 // put on a camera right away, so everyone sees themselves.
 const mkCam = () => ({x: WORLD / 2, y: WORLD / 2, z: 0.5, p: null, until: 0, since: 0});
 const camA = mkCam(), camB = mkCam();
-let mode = 'split', singleUntil = 0, singlePri = 0, singleSince = 0;
+let mode = 'single', splitKind = 'v', nextSplit = Date.now() + Number(params.get('firstSplit') || 20000), splitUntil = 0, singleUntil = 0, singlePri = 0, singleSince = 0;
 function setCam(c, p, ms) { const now = Date.now(); if (c.p !== p) { c.since = now; if (!c.p) { const k = centre(p); if (k) { c.x = k.x; c.y = k.y; } } } c.p = p; c.until = now + ms; }
 // big: 0 = normal, 1 = an eat, 2 = a follow or gift (a gift is never cut off by an eat)
 function camOn(p, ms, big = 0) {
@@ -277,8 +293,8 @@ function camOn(p, ms, big = 0) {
 	if (big) { mode = 'single'; singleUntil = now + ms; singlePri = big; singleSince = now; if (camB.p === p) [camA.p, camB.p] = [camB.p, camA.p]; setCam(camA, p, ms); return; }
 	if (camA.p === p) { camA.until = Math.max(camA.until, now + ms); return; }
 	if (camB.p === p) { camB.until = Math.max(camB.until, now + ms); return; }
-	// during a big moment camA is busy: queue the viewer on camB, shown as soon as the split returns
-	const c = mode === 'single' ? camB : camA.since <= camB.since ? camA : camB;
+	// single screen: the newest viewer takes it unless a big moment is playing; split: the older camera swaps
+	const c = mode === 'single' ? (now < singleUntil ? camB : camA) : camA.since <= camB.since ? camA : camB;
 	setCam(c, p, ms);
 }
 function pickFor(c, other, now) {
@@ -299,10 +315,13 @@ function moveCam(c, dt, zoomMul) {
 	c.x += (k.x - c.x) * f; c.y += (k.y - c.y) * f; c.z += (z - c.z) * Math.min(1, dt * 1.5);
 }
 function updateCam(dt, now) {
-	if (mode === 'single' && (now > singleUntil || !camA.p?.alive)) mode = 'split';
+	const aliveN = [...players.values()].filter((p) => p.alive).length;
+	// mostly one big screen; every ~25 s split for 8 s, alternating side-by-side and top/bottom
+	if (mode === 'split' && (now > splitUntil || aliveN < 2)) { mode = 'single'; nextSplit = now + 22000 + Math.random() * 10000; }
+	if (mode === 'single' && now > singleUntil && now > nextSplit && aliveN >= 2) { mode = 'split'; splitKind = splitKind === 'v' ? 'h' : 'v'; splitUntil = now + 8000; }
 	for (const [c, o] of [[camA, camB], [camB, camA]]) if (!c.p?.alive || now > c.until) pickFor(c, o, now);
-	moveCam(camA, dt, mode === 'single' ? 1 : 0.72);
-	moveCam(camB, dt, 0.72);
+	moveCam(camA, dt, mode === 'single' ? 1 : 0.75);
+	moveCam(camB, dt, 0.75);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -335,11 +354,12 @@ function hud() {
 	const k = top[0];
 	if (k && k.name !== leaderName) { if (!k.bot && massOf(k) > 300) emit('ag_king', {user: k.name}); leaderName = k.name; }
 	const pill = (c) => (c.p ? `${avHtml(c.p.name)}<div><b>${esc(c.p.name.slice(0, 14))}</b><small>${score(massOf(c.p))}</small></div>` : '');
-	const ch = mode + pill(camA) + '|' + pill(camB);
+	const ch = mode + splitKind + pill(camA) + '|' + pill(camB);
 	if (ch !== lastCam) {
 		lastCam = ch;
 		$('cam').innerHTML = pill(camA); $('cam2').innerHTML = mode === 'split' ? pill(camB) : '';
 		$('cam').classList.toggle('wide', mode === 'single'); $('cam2').style.display = mode === 'split' && camB.p ? '' : 'none';
+		$('stage').classList.toggle('hsplit', mode === 'split' && splitKind === 'h');
 	}
 	const left = Math.max(0, Math.ceil((roundEnds - Date.now()) / 1000));
 	$('timer').innerHTML = `<b>ARENA [${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}]</b>${lastWinnerLine ? `<span>${lastWinnerLine}</span>` : ''}`;
@@ -405,13 +425,13 @@ function drawCell(c, t) {
 	}
 }
 let curZ = 0.5;
-function drawView(c, vx, vw, t) {
-	const cx = vx + vw / 2, cy = 1050;
+function drawView(c, vx, vw, t, vy = 0, vh = VH, cy = 1050) {
+	const cx = vx + vw / 2;
 	curZ = c.z;
 	ctx.save();
-	ctx.beginPath(); ctx.rect(vx, 0, vw, VH); ctx.clip();
+	ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
 	ctx.setTransform(c.z, 0, 0, c.z, cx - c.x * c.z, cy - c.y * c.z);
-	const x0 = c.x - (cx - vx) / c.z, x1 = c.x + (vx + vw - cx) / c.z, y0 = c.y - cy / c.z, y1 = c.y + (VH - cy) / c.z;
+	const x0 = c.x - (cx - vx) / c.z, x1 = c.x + (vx + vw - cx) / c.z, y0 = c.y - (cy - vy) / c.z, y1 = c.y + (vy + vh - cy) / c.z;
 	const inView = (x, y, r) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
 	ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 6 / c.z; ctx.strokeRect(0, 0, WORLD, WORLD);
 	for (const pl of pellets) if (inView(pl.x, pl.y, pl.r)) { ctx.fillStyle = pl.c; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.r, 0, TAU); ctx.fill(); }
@@ -428,9 +448,12 @@ function draw(t) {
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
 	if (mode === 'single' || !camB.p) drawView(camA, 0, VW, t);
-	else {
+	else if (splitKind === 'v') {
 		drawView(camA, 0, VW / 2, t); drawView(camB, VW / 2, VW / 2, t);
 		ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(VW / 2 - 3, 0, 6, VH);
+	} else {
+		drawView(camA, 0, VW, t, 0, 1000, 700); drawView(camB, 0, VW, t, 1000, 920, 1330);
+		ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 997, VW, 6);
 	}
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 }

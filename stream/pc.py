@@ -15,6 +15,7 @@ import base64
 import functools
 import http.server
 import json
+import urllib.parse
 import os
 import queue
 import random
@@ -250,6 +251,13 @@ def tiktok_reader(out: queue.Queue):
             @client.on(ConnectEvent)
             async def on_connect(ev):
                 log("TikTok bağlandı:", user)
+                try:  # the streamer's own photo for their cell
+                    owner = (client.room_info or {}).get("owner") or {}
+                    av = ((owner.get("avatar_thumb") or {}).get("url_list") or [""])[0]
+                    if av:
+                        out.put(("__tt__", {"type": "host", "name": user.lstrip("@"), "id": user.lstrip("@"), "avatar": av}, None))
+                except Exception:
+                    pass
                 with open(Path(__file__).with_name("tiktok.log"), "a", encoding="utf-8") as f:
                     f.write(f"{time.strftime('%H:%M:%S')} BAGLANDI {user}\n")
 
@@ -382,7 +390,7 @@ def main():
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
     query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4&bots=0&layout=tiktok" if WINDOW else "quality=high&latency=4" if GPU else "latency=4")
-    game = {"plaka": "plaka.html?x=1", "bilye": "bilye.html?x=1", "yutarim": "yutarim.html?x=1"}.get(GAME) or f"index.html?music=0&{query}"  # MGP_GAME=plaka|bilye|yutarim
+    game = {"plaka": "plaka.html?x=1", "bilye": "bilye.html?x=1", "yutarim": "yutarim.html?host=" + urllib.parse.quote((TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "evora.gp").lstrip("@"))}.get(GAME) or f"index.html?music=0&{query}"  # MGP_GAME=plaka|bilye|yutarim
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/{game}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):
