@@ -108,7 +108,7 @@ def tiktok():
                     if len(seen_msgs) > 5000:
                         seen_msgs.clear()
                 ts = int(getattr(common, "create_time", 0) or 0)  # when it was written (ms), not when it reached us
-                p = touch(ev.user, comments=1, said=text[:60])
+                p = touch(ev.user, comments=1, said=text[:60], said_at=time.time())
                 if p is not None:
                     guess(p, text, ts)
 
@@ -354,11 +354,10 @@ def auto_loop():
             with lock:
                 un = [p for p in people.values() if not p["seen"]]
                 rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
-                fresh = time.time() - 300  # a queue that only holds the last 5 minutes never gets long
-                for p in un:
-                    if p["follow"] and p.get("followed", p["last"]) < fresh and not p.get("winner_at") and p["coins"] < GIFT_MIN:
-                        p["seen"] = True
-                fol = sorted([p for p in un if p["follow"] and not p["seen"]], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
+                # follow + a comment in the last minute = still watching; someone who followed and left is skipped
+                # (not lost: a new comment puts them back in line)
+                active = time.time() - 60
+                fol = sorted([p for p in un if p["follow"] and p.get("said_at", 0) >= active], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
