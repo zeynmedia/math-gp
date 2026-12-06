@@ -4,7 +4,7 @@
 const params = new URLSearchParams(location.search);
 const TL_PER_VIEWER = +params.get('tl') || 0.5;
 const TL_PER_COIN = +params.get('k') || 0.6;
-const FLOOR = +params.get('min') || 30; // coins, when the viewer count is unknown or tiny
+const FLOOR = +params.get('min') || 60; // coins, when the viewer count is unknown or tiny
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
 
