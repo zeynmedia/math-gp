@@ -370,8 +370,10 @@ def start_ffmpeg(key, enc, voice=False):
         video_in = ["-f", "lavfi", "-i", f"ddagrab=output_idx={DISPLAY_IDX}:framerate={FPS}:draw_mouse=0"]
         vf = ["-vf", f"scale_d3d11={OUT_W}:{OUT_H}"] if os.environ.get("MGP_SCALE") else []
     else:
-        video_in = ["-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "-"]
-        vf = ["-vf", f"scale={OUT_W}:{OUT_H},format=yuv420p"]
+        # stamp frames with the wall clock and let the fps filter repeat/drop to exactly FPS: if Python hands frames
+        # over late, the stream still runs in real time instead of falling behind (YouTube: "not receiving enough video")
+        video_in = ["-use_wallclock_as_timestamps", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-i", "-"]
+        vf = ["-vf", f"fps={FPS},scale={OUT_W}:{OUT_H},format=yuv420p"]
     if WINDOW:  # sound only: music (+ commentary) to the speakers
         voice_in = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"tcp://127.0.0.1:{VOICE_PORT}?listen=1"] if voice else []
         mix = ("[0:a]volume=0.35,aresample=44100,aformat=channel_layouts=stereo[m];"
@@ -398,7 +400,8 @@ def start_ffmpeg(key, enc, voice=False):
         targets.append(f"[f=mpegts:select=a:onfail=ignore]udp://127.0.0.1:{SPEAKER_PORT}?pkt_size=1316")
     # one encode for every destination; if one drops (TikTok, speakers), the others keep going
     out = (["-t", "25"] if os.environ.get("MGP_DRY") else []) + ["-flags", "+global_header", "-f", "tee", "|".join(targets)]
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *video_in,
+    # stream/ffmpeg-progress.txt: live fps and speed (speed must stay ~1.0x), so a slow stream can be checked
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats_period", "5", "-progress", str(Path(__file__).with_name("ffmpeg-progress.txt")), *video_in,
            *music_in, *audio_in, *audio,
            *vf, *enc, "-g", str(FPS * 2),
            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", *out]
