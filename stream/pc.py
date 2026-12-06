@@ -307,6 +307,14 @@ def tiktok_reader(out: queue.Queue):
                 if getattr(ev, "user", None) is not None:
                     put("join", ev)
 
+            from TikTokLive.events import RoomUserSeqEvent
+
+            @client.on(RoomUserSeqEvent)
+            async def on_viewers(ev):  # current viewer count: the profile overlay scales its minimum gift with it
+                n = int(getattr(ev, "total", 0) or 0)
+                if n > 0:
+                    out.put(("__tt__", {"type": "viewers", "count": n}, None))
+
             @client.on(ShareEvent)
             async def on_share(ev):
                 put("share", ev)
@@ -471,7 +479,14 @@ def main():
     if not GPU and not WINDOW:
         page.send("Emulation.setDeviceMetricsOverride", {"width": OUT_W, "height": OUT_H, "deviceScaleFactor": 1, "mobile": False})  # the page scales itself to fit
     query = os.environ.get("MGP_QUERY") or ("quality=high&latency=4&bots=0&layout=tiktok" if WINDOW else "quality=high&latency=4" if GPU else "latency=4")
-    game = {"plaka": "plaka.html?x=1", "bilye": "bilye.html?x=1", "yutarim": "yutarim.html?host=" + urllib.parse.quote(os.environ.get("MGP_HOST") or (TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "evora.gp").lstrip("@")) + ("" if WINDOW else "&yt=1")}.get(GAME) or f"index.html?music=0&{query}"  # MGP_GAME=plaka|bilye|yutarim
+    pages = {"plaka": "plaka.html?x=1", "bilye": "bilye.html?x=1", "profil": "profil.html?x=1", "yutarim": "yutarim.html?host=" + urllib.parse.quote(os.environ.get("MGP_HOST") or (TIKTOK_USER_FILE.read_text(encoding="utf-8").strip() if TIKTOK_USER_FILE.exists() else "evora.gp").lstrip("@")) + ("" if WINDOW else "&yt=1")}
+    pages["oyun"] = pages["yutarim"]
+    game = pages.get(GAME) or f"index.html?music=0&{query}"  # MGP_GAME=plaka|bilye|yutarim|profil
+    # stream/mod.txt (written by OYUNA-GEC.bat / PROFILE-GEC.bat): switch page mid-stream, same window, same LIVE
+    mode_file = Path(__file__).with_name("mod.txt")
+    mode_now = [GAME]
+    if mode_file.exists():
+        mode_file.unlink()
     page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/{game}"})
     for _ in range(300):
         if page.eval("window.gameReady === true"):
@@ -484,6 +499,7 @@ def main():
         page.send("Page.startScreencast", {"format": "jpeg", "quality": 72, "maxWidth": OUT_W, "maxHeight": OUT_H, "everyNthFrame": 1})
 
     msgs: queue.Queue = queue.Queue()
+    last_viewers = [0]
     if not WINDOW or os.environ.get("MGP_CHANNEL"):  # the TikTok window plays with TikTok comments only
         threading.Thread(target=chat_reader, args=(msgs,), daemon=True).start()
     threading.Thread(target=tiktok_reader, args=(msgs,), daemon=True).start()
@@ -533,6 +549,8 @@ def main():
             while not msgs.empty():
                 u, t, ts = msgs.get()
                 if u == "__tt__":  # rich TikTok event; a game without ttEvent still gets the comments as chat
+                    if t.get("type") == "viewers":
+                        last_viewers[0] = t["count"]
                     e = json.dumps(t, ensure_ascii=False)
                     page.eval(f"(window.ttEvent ? window.ttEvent({e}) : ({e}.type === 'comment' && window.chatMessage({e}.name + ' ·tt', {e}.text, false, null)))")
                 else:
@@ -540,6 +558,17 @@ def main():
                 fed += 1
             if now >= next_events:
                 next_events = now + 0.25
+                try:
+                    want = mode_file.read_text(encoding="utf-8").strip().lower() if mode_file.exists() else mode_now[0]
+                except OSError:
+                    want = mode_now[0]
+                if want != mode_now[0] and want in pages:
+                    mode_now[0] = want
+                    log("mod değişti:", want)
+                    page.send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/{pages[want]}"})
+                    time.sleep(1.5)
+                    if want == "profil" and last_viewers[0]:
+                        page.eval(f"window.ttEvent && window.ttEvent({json.dumps({'type': 'viewers', 'count': last_viewers[0]})})")
                 for e in page.eval("window.drainEvents ? window.drainEvents() : []") or []:
                     spiker.event(e)
             if now >= next_report:

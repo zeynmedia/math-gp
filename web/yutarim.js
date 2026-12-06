@@ -90,6 +90,7 @@ function setupArena() {
 
 // ---------------------------------------------------------------- viewers
 window.ttEvent = (e) => {
+	if (e.type === 'viewers') return;
 	const name = String(e.id || '').replace(/^@/, '') === HOST || e.type === 'host' ? HOST : String(e.name || e.id || 'izleyici');
 	const p = player(name); setAvatar(p, e.avatar);
 	if (e.type === 'host') return;
