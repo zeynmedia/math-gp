@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": True, "followers": False}
+auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": True, "followers": False, "refresh": False, "scroll": False}
 lock = threading.Lock()
 
 
@@ -168,7 +168,7 @@ def review(secs):
     for wait, swipe in steps:
         if not auto["on"]:
             return
-        if swipe:
+        if swipe and auto.get("scroll"):
             adb("input", "swipe", str(x), str(int(H * swipe[0])), str(x), str(int(H * swipe[1])), "450")
         end = time.time() + wait
         while time.time() < end and auto["on"]:
@@ -220,7 +220,7 @@ def phone_loop():
     """The phone stays on "Yeni takipçiler" and refreshes it every few seconds, so viewers see the list update."""
     while True:
         time.sleep(8)
-        if auto["on"] and (not auto["phone"] or not auto["card"] or auto["card"].get("waiting", 0) == 0):
+        if auto["on"] and auto.get("refresh") and (not auto["phone"] or not auto["card"] or auto["card"].get("waiting", 0) == 0):
             refresh_list()
 
 
