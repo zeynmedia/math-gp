@@ -23,7 +23,11 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
+last_event = [time.time()]
+
+
 def touch(u, **kw):
+    last_event[0] = time.time()
     uid = getattr(u, "display_id", "") or getattr(u, "unique_id", "") or ""
     if not uid:
         return None
@@ -62,7 +66,9 @@ def tiktok():
 
             @c.on(FollowEvent)
             async def _f(ev):
-                touch(ev.user, follow=True)
+                p = touch(ev.user, follow=True)
+                if p is not None and "followed" not in p:
+                    p["followed"] = time.time()
 
             @c.on(GiftEvent)
             async def _g(ev):
@@ -73,12 +79,22 @@ def tiktok():
 
             @c.on(RoomUserSeqEvent)
             async def _v(ev):
+                last_event[0] = time.time()
                 viewers[0] = int(getattr(ev, "total", 0) or 0) or viewers[0]
 
             log("TikTok'a bağlanılıyor:", USER)
+            last_event[0] = time.time()
             async def run():
                 task = await c.start(fetch_live_check=False)
-                await task  # returns when the connection drops; then reconnect
+                while not task.done():  # a connection from before the LIVE started stays silent: reconnect
+                    await asyncio.sleep(10)
+                    if time.time() - last_event[0] > 120:
+                        log("TikTok 2 dakikadır sessiz, yeniden bağlanıyorum")
+                        try:
+                            await c.disconnect()
+                        except Exception:
+                            pass
+                        break
             asyncio.get_event_loop().run_until_complete(run())
         except Exception as e:
             log("TikTok bekleniyor:", type(e).__name__, str(e)[:80])
@@ -148,45 +164,29 @@ def on_list(im):
 
 
 def auto_loop():
-    """Auto mode on the phone's "Yeni takipçiler" screen: tap the first follower not looked at yet, look at the
-    profile (scroll down and up), back to the list, next. When every row on screen is done: pull to refresh, wait."""
-    seen_rows = []  # ahash of avatar+name crops already reviewed
+    """Auto mode from the LIVE's own follow events (nothing is skipped): gifters over the limit first, then followers
+    in the order they followed. Each profile opens by username, is looked at (scroll down/up), then back -- which
+    returns to the screen the phone was on (the "Yeni takipçiler" list)."""
     while True:
         time.sleep(0.5)
         if not auto["on"]:
             continue
         try:
-            im = screen()
-            if not on_list(im):
-                adb("input", "keyevent", "4")  # maybe still on a profile: one back
-                time.sleep(1.2)
-                im = screen()
-                if not on_list(im):
-                    auto["on"] = False
-                    auto["note"] = "Telefon 'Yeni takipçiler' ekranında değil: o ekranı aç, sonra Otomatik'e bas"
-                    log(auto["note"])
-                    continue
-            auto["note"] = ""
-            pick = None
-            for i in range(ROWS):
-                y = ROW0 + i * STEP
-                h = ahash(im.crop((0, y - 100, 680, y + 100)))
-                if not any(similar(h, s) for s in seen_rows):
-                    pick = (i, y, h)
-                    break
-            if pick is None:  # all done: refresh the list and wait for new followers
-                adb("input", "swipe", "540", "500", "540", "1500", "400")
-                end = time.time() + 6
-                while time.time() < end and auto["on"]:
-                    time.sleep(0.2)
+            with lock:
+                limit = max(60, -(-int(viewers[0] * 0.5 / 0.6) // 10) * 10)
+                un = [p for p in people.values() if not p["seen"]]
+                rich = sorted([p for p in un if p["coins"] >= limit], key=lambda p: -p["coins"])
+                fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"]))  # first come, first served
+                pick = (rich or fol or [None])[0]
+                if pick:
+                    pick["seen"] = True
+            if not pick:
+                auto["current"] = ""
                 continue
-            i, y, h = pick
-            seen_rows.append(h)
-            del seen_rows[:-400]
-            auto["current"] = f"liste #{i + 1}"
-            log("inceleniyor: satır", i + 1)
-            adb("input", "tap", str(ROW_X), str(y))
-            time.sleep(1.5)
+            auto["current"] = pick["id"]
+            log("inceleniyor:", pick["id"])
+            open_profile(pick["id"])
+            time.sleep(1.2)
             review(auto["secs"])
             adb("input", "keyevent", "4")  # back to the list
             time.sleep(1.2)
