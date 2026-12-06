@@ -232,6 +232,11 @@ def chat_reader(out: queue.Queue):
         time.sleep(20)
 
 
+_SIGN = Path(__file__).with_name("sign_key.txt")  # free Euler Stream sign key (gitignored)
+if _SIGN.exists() and _SIGN.read_text(encoding="utf-8").strip():
+    os.environ["SIGN_API_KEY"] = _SIGN.read_text(encoding="utf-8").strip()
+
+
 def tiktok_reader(out: queue.Queue):
     """TikTok LIVE through the unofficial TikTokLive library: comments, likes, follows, shares and gifts, each with the
     viewer's name and profile photo. They reach the page as window.ttEvent(...) (Plaka Savaşı) or chat (Math GP)."""

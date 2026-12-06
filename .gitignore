@@ -12,3 +12,4 @@ stream/youtube.log
 stream/ffmpeg-progress.txt
 stream/mic.txt
 stream/mod.txt
+stream/sign_key.txt

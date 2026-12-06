@@ -11,6 +11,9 @@ PORT = 8770
 # scrcpy's own adb first: a different adb version restarts the adb server and drops the phone mirror
 ADB = next(iter(Path(os.environ.get("LOCALAPPDATA", "")).glob("Microsoft/WinGet/Packages/Genymobile.scrcpy*/*/adb.exe")), None) or shutil.which("adb")
 USER = os.environ.get("MGP_TIKTOK") or ((HERE / "tiktok_user.txt").read_text(encoding="utf-8").strip() if (HERE / "tiktok_user.txt").exists() else "evora.gp")
+_k = HERE / "sign_key.txt"  # free Euler Stream sign key (gitignored): lifts the daily connection limit
+if _k.exists() and _k.read_text(encoding="utf-8").strip():
+    os.environ["SIGN_API_KEY"] = _k.read_text(encoding="utf-8").strip()
 NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
@@ -98,6 +101,9 @@ def tiktok():
             asyncio.get_event_loop().run_until_complete(run())
         except Exception as e:
             log("TikTok bekleniyor:", type(e).__name__, str(e)[:80])
+            if "RateLimit" in type(e).__name__:
+                log("günlük bağlantı sınırı: stream/sign_key.txt'ye anahtar koy; 5 dakika sonra tekrar")
+                time.sleep(300)
         time.sleep(8)
 
 
