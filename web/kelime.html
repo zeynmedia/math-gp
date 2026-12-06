@@ -82,12 +82,14 @@ async function tick() {
 		return;
 	}
 	const c = a.card && a.current ? a.card : null;
-	const k = 'f' + (c ? c.id : '') + ':' + (a.queue || 0);
+	const left = Math.max(0, Math.ceil((a.round_end || 0) - Date.now() / 1000));
+	const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+	const k = 'f' + (c ? c.id : '') + ':' + (a.queue || 0) + ':' + left;
 	if (k === shown) return; shown = k;
 	s.className = c ? 'won' : '';
 	s.innerHTML = c
-		? `<small>Profiline bakıyoruz${a.queue > 1 ? ` · sırada ${a.queue - 1} kişi` : ''}</small><div class="now">${av(c)}<div class="t" style="margin:0">${esc(c.name)}</div></div>`
-		: `<small>Profiline bakmamızı ister misin?</small><div class="t">Takip et</div><div class="q">${a.queue ? `sırada ${a.queue} kişi · 5+ olunca çark döner` : 'takip eden herkesin profiline bakıyoruz'}</div>`;
+		? `<small>Profiline bakıyoruz</small><div class="now">${av(c)}<div class="t" style="margin:0">${esc(c.name)}</div></div>`
+		: `<small>Takip et, çarka gir · her dakika 3 kişiye bakıyoruz</small><div class="t">Sonraki çark ${clock}</div><div class="q">${a.queue ? `bu turda ${a.queue} kişi` : 'bu tur henüz kimse yok, ilk sen ol'}</div>`;
 }
 function fit() { s.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 300)})`; }
 addEventListener('resize', fit); fit();

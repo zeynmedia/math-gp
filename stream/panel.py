@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False, "words": False, "queue": 0, "wheel": None}
+auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False, "words": False, "queue": 0, "wheel": None, "round_start": 0, "round_end": 0}
 lock = threading.Lock()
 
 
@@ -351,61 +351,81 @@ def new_gifter():
         return any(not p["seen"] and (p["coins"] >= GIFT_MIN or p.get("winner_at")) for p in people.values())
 
 
+ROUND_S, ROUND_WINNERS = 60, 3  # every minute a round: up to 3 people get looked at, then the round starts over
+
+
+def round_pool():
+    """This round's entrants: followed during the round, or already a follower and commented during it (still here).
+    Whoever followed earlier and went quiet drops out."""
+    since = auto["round_start"]
+    return [p for p in people.values() if not p["seen"] and p["follow"]
+            and (p.get("followed", 0) >= since or p.get("said_at", 0) >= since)]
+
+
+def show(pick, waiting):
+    auto["current"] = pick["id"]
+    auto["card"] = dict(pick, waiting=waiting)
+    log("kart:", pick["id"])
+    if auto["phone"]:
+        open_profile(pick["id"])
+        time.sleep(0.8)
+        review(auto["secs"])
+        for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
+            adb("input", "keyevent", "4")
+            time.sleep(0.9)
+            if on_list(screen()):
+                break
+        auto["current"] = ""
+        time.sleep(0.6)
+    else:
+        time.sleep(auto["secs"])
+
+
 def auto_loop():
-    """Card mode: every follower (and gifter over the limit) gets a profile card on screen for N seconds,
-    first come first served. With auto["phone"] the profile also opens on the phone (old mode)."""
+    """Rounds of a minute. Big gifts (and word-game winners) are looked at at once; followers wait for the end of
+    the round, then all of them (3 or fewer) or 3 picked by the wheel get looked at, and the round starts over."""
+    auto["round_start"] = time.time()
+    auto["round_end"] = time.time() + ROUND_S
     while True:
         time.sleep(0.3)
         if not auto["on"]:
-            auto["card"] = None
             continue
         try:
             with lock:
                 un = [p for p in people.values() if not p["seen"]]
                 rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
-                # follow + a comment in the last minute = still watching; someone who followed and left is skipped
-                # (not lost: a new comment puts them back in line)
-                # follow = looked at; the line keeps only the last 5 minutes; 5+ waiting -> a wheel picks one at random
-                fresh = time.time() - 300
-                fol = sorted([p for p in un if p["follow"] and p.get("followed", p["last"]) >= fresh],
-                             key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
-                auto["queue"] = len(fol)
-                spin = None
-                if not rich and len(fol) >= WHEEL_N:
-                    win = random.choice(fol)
-                    others = [p for p in fol if p is not win]
-                    random.shuffle(others)
-                    spin = {"at": time.time(), "winner": win["id"], "names": [{"id": p["id"], "name": p["name"], "avatar": p.get("avatar", ""), "coins": p.get("coins", 0)} for p in others[:11] + [win]]}
-                    fol = [win]
-                pick = (rich or fol or [None])[0]
+                pool = round_pool() if auto.get("followers") else []
+                auto["queue"] = len(pool)
+                pick = rich[0] if rich else None
                 if pick:
                     pick["seen"] = True
                     pick.pop("winner_at", None)
-                auto["wheel"] = spin if spin else auto.get("wheel")
-            if not pick:  # the last card stays on screen until someone new arrives
-                if auto["card"]:
-                    auto["card"]["waiting"] = 0
+            if pick:
+                show(pick, len(rich) - 1)
                 continue
-            if spin:
-                time.sleep(2.0)  # the wheel spins on screen first
-            auto["current"] = pick["id"]
-            auto["card"] = dict(pick, waiting=max(0, len(rich) + len(fol) - 1))
-            log("kart:", pick["id"])
-            if auto["phone"]:
-                open_profile(pick["id"])
-                time.sleep(0.8)
-                review(auto["secs"])
-                for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
-                    adb("input", "keyevent", "4")
-                    time.sleep(0.9)
-                    if on_list(screen()):
-                        break
-                auto["current"] = ""
-                time.sleep(1.0)  # the list stays on screen for a moment
-            else:
-                end = time.time() + auto["secs"]
-                while time.time() < end and auto["on"] and (pick["coins"] >= GIFT_MIN or not new_gifter()):
-                    time.sleep(0.1)  # a 100+ coin gift cuts in at once
+            if time.time() < auto["round_end"]:
+                continue
+            # end of the round
+            with lock:
+                pool = round_pool() if auto.get("followers") else []
+                random.shuffle(pool)
+                winners = pool[:ROUND_WINNERS]
+                for p in winners:
+                    p["seen"] = True
+                spin_all = len(pool) > ROUND_WINNERS
+                entrants = [{"id": p["id"], "name": p["name"], "avatar": p.get("avatar", ""), "coins": p.get("coins", 0)} for p in pool]
+            for i, w in enumerate(winners):
+                if spin_all:
+                    others = [e for e in entrants if e["id"] != w["id"]]
+                    random.shuffle(others)
+                    auto["wheel"] = {"at": time.time(), "winner": w["id"], "names": others[:11] + [{"id": w["id"], "name": w["name"], "avatar": w.get("avatar", ""), "coins": w.get("coins", 0)}]}
+                    time.sleep(2.0)  # the wheel spins on screen first
+                show(w, len(winners) - i - 1)
+            with lock:
+                auto["round_start"] = time.time()
+                auto["round_end"] = time.time() + ROUND_S
+                auto["queue"] = 0
+            log("yeni tur")
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)
