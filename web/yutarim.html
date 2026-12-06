@@ -18,10 +18,11 @@
 	#top b { display: block; font: 900 54px/1 'Montserrat'; white-space: nowrap; text-shadow: 0 4px 0 rgba(0,0,0,.5); }
 	#top u { color: var(--gold); text-decoration: none; }
 	#top em { display: block; margin-top: 6px; font: 900 30px 'Montserrat'; font-style: normal; color: #3dff3d; }
-	#top span { display: block; margin-top: 8px; font: 800 28px 'Montserrat'; color: var(--gold); white-space: nowrap; }
+	#top span { display: inline-block; margin-top: 10px; padding: 8px 30px; font: 900 46px 'Montserrat'; color: var(--ink); background: var(--gold); border-radius: 50px; white-space: nowrap; box-shadow: 0 6px 0 rgba(0,0,0,.5); }
+	#top span.flip { animation: bump .4s cubic-bezier(.2,1.6,.4,1); }
 
 	/* scoreboard: plain list on the right, leader in red, last winner in gold on top */
-	#board { position: absolute; top: 470px; right: 20px; width: 330px; padding: 12px 14px; background: rgba(0,0,0,.35); z-index: 4; text-align: center; }
+	#board { position: absolute; top: 520px; right: 20px; width: 330px; padding: 12px 14px; background: rgba(0,0,0,.35); z-index: 4; text-align: center; }
 	#board .last { font: 900 26px 'Montserrat'; color: var(--gold); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.b { font: 800 26px/1.45 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.b.top { color: #ff3b3b; }
@@ -33,7 +34,7 @@
 	.cam .av { width: 84px; height: 84px; border: 5px solid var(--gold); font-size: 36px; }
 	.cam b { display: block; font: 900 32px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 330px; }
 	.cam small { display: block; font: 900 24px 'Montserrat'; color: var(--gold); }
-	#timer { position: absolute; top: 392px; left: 0; right: 0; text-align: center; z-index: 4; pointer-events: none; }
+	#timer { position: absolute; top: 440px; left: 0; right: 0; text-align: center; z-index: 4; pointer-events: none; }
 	#timer b { display: inline-block; padding: 2px 14px; background: rgba(255,255,255,.85); color: #1a1aff; font: 900 38px 'Montserrat'; }
 	#timer span { display: block; margin-top: 6px; font: 900 28px 'Montserrat'; color: #3dff3d; text-shadow: 0 2px 0 #000; }
 
@@ -77,7 +78,7 @@
 	#how div { display: flex; align-items: center; gap: 22px; font: 900 40px/1.15 'Montserrat'; }
 	#how div span { flex: none; width: 74px; height: 74px; border-radius: 50%; background: var(--gold); color: var(--ink); display: flex; align-items: center; justify-content: center; font-size: 42px; }
 	/* lobby: waiting for NEED players */
-	#lobby { position: absolute; top: 470px; left: 40px; right: 40px; display: none; flex-direction: column; align-items: center; gap: 18px; padding: 34px 20px; background: rgba(12,12,20,.95); border: 6px solid var(--gold); border-radius: 40px; z-index: 7; text-align: center; }
+	#lobby { position: absolute; top: 520px; left: 40px; right: 40px; display: none; flex-direction: column; align-items: center; gap: 18px; padding: 34px 20px; background: rgba(12,12,20,.95); border: 6px solid var(--gold); border-radius: 40px; z-index: 7; text-align: center; }
 	#lobby.show { display: flex; }
 	#lobby h2 { font: 900 50px/1.1 'Montserrat'; } #lobby h2 b { color: var(--gold); }
 	#lobby .cnt { font: 900 130px/1 'Montserrat'; color: #3dff3d; }
@@ -104,11 +105,6 @@
 	<div id="feed"></div>
 	<div id="spot"></div>
 	<div id="lobby"></div>
-	<div id="how"><h2>NASIL OYNANIR?</h2>
-		<div><span>1</span>Yorum yaz → fotoğraflı hücren arenada doğar</div>
-		<div><span>2</span>Her yorum, beğeni = BÜYÜ (art arda yaz: KOMBO x5)</div>
-		<div><span>3</span>Haritayı kapla → KARA DELİK ol, herkesi yut 🕳️</div>
-	</div>
 	<div id="hole"></div>
 	<div id="win"></div>
 	<canvas id="confetti" width="1080" height="1920"></canvas>

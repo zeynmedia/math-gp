@@ -135,10 +135,14 @@ setInterval(() => {
 	const n = [...players.values()].filter((p) => p.alive && p.name !== HOST).length;
 	$('players').textContent = n ? `👥 ŞU AN ${n} İZLEYİCİ OYNUYOR` : '👥 İLK OYNAYAN SEN OL!';
 }, 1000);
-function howTo() { if (phase !== 'play') return; const h = $('how'); h.classList.add('show'); setTimeout(() => h.classList.remove('show'), 6000); }
-setTimeout(howTo, 4000); setInterval(howTo, 35000);
+// one rule at a time, big, in the gold pill under the headline
+const RULES = params.get('yt')
+	? ['💬 YAZ → BÜYÜ', '🔥 ART ARDA YAZ → KOMBO x5', '⭐ ÜYE OL → ALTIN HÜCRE', '💲 SUPER CHAT → DEV OL', '🕳️ HARİTAYI KAPLA → KAZAN']
+	: ['💬 YAZ → BÜYÜ', '❤️ BEĞEN → BÜYÜ', '🔥 ART ARDA YAZ → KOMBO x5', '➕ TAKİP → ALTIN HÜCRE', '🌹 GÜL → DEV OL', '🕳️ HARİTAYI KAPLA → KAZAN'];
+let ruleI = 0;
+function nextRule() { const el = $('status'); el.textContent = RULES[ruleI++ % RULES.length]; el.classList.remove('flip'); void el.offsetWidth; el.classList.add('flip'); }
+nextRule(); setInterval(nextRule, 3000);
 setTimeout(renderLobby, 0);
-if (params.get('yt')) { document.querySelector('#how div:nth-of-type(2)').lastChild.textContent = 'Her yorum = BÜYÜ (art arda yaz: KOMBO x5)'; }
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
 // every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
