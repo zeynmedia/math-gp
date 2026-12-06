@@ -5,80 +5,113 @@
 <title>PROFİL PANELİ</title>
 <style>
 	* { box-sizing: border-box; margin: 0; padding: 0; }
-	body { background: #111118; color: #fff; font: 600 16px system-ui, sans-serif; padding: 12px; }
-	header { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
-	header h1 { font-size: 22px; }
-	header .v { background: #ffc400; color: #111; padding: 4px 12px; border-radius: 20px; font-weight: 900; }
-	header button, header label { background: #2a2a38; color: #fff; border: 0; padding: 8px 14px; border-radius: 10px; font: inherit; cursor: pointer; }
-	header button.big { background: #3dff3d; color: #111; font-weight: 900; font-size: 18px; }
-	#msg { color: #3dff3d; }
-	.cols { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
-	.col h2 { font-size: 17px; margin: 0 0 8px 4px; color: #ffc400; }
-	.r { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 7px; margin-bottom: 6px; background: #22222e; border-radius: 40px; cursor: pointer; user-select: none; }
-	.r:hover { background: #34344a; }
-	.r.seen { opacity: .35; }
-	.r img, .r .a { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; background: #444; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 900; }
+	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+	/* 1080x1920 stage scaled to the window: TikTok's 9:16 */
+	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden;
+		background: radial-gradient(120% 60% at 50% 0%, #1c1c24 0%, #000 70%);
+		color: #f5f5f7; font-family: -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+	/* TikTok's own top bar covers ~230px */
+	.wrap { position: absolute; top: 250px; left: 48px; right: 48px; bottom: 60px; display: flex; flex-direction: column; gap: 28px; }
+
+	.title { display: flex; align-items: flex-end; justify-content: space-between; }
+	.title h1 { font-size: 76px; font-weight: 700; letter-spacing: -2px; }
+	.title .pill { font-size: 30px; font-weight: 600; color: #a1a1a6; background: rgba(255,255,255,.08); padding: 12px 24px; border-radius: 40px; }
+
+	/* the profile on screen now */
+	.now { display: flex; align-items: center; gap: 30px; padding: 30px; border-radius: 44px; background: rgba(255,255,255,.07); backdrop-filter: blur(30px); border: 1px solid rgba(255,255,255,.1); }
+	.now .av { width: 170px; height: 170px; }
+	.now .k { font-size: 26px; font-weight: 600; color: #30d158; letter-spacing: 1px; text-transform: uppercase; }
+	.now b { display: block; font-size: 56px; font-weight: 700; letter-spacing: -1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 700px; }
+	.now small { display: block; font-size: 32px; color: #a1a1a6; margin-top: 4px; }
+	.now.pop { animation: pop .45s cubic-bezier(.2,1.4,.4,1); }
+	@keyframes pop { from { transform: scale(.96); opacity: .4; } }
+
+	/* segmented control */
+	.seg { display: flex; padding: 6px; border-radius: 26px; background: rgba(118,118,128,.24); }
+	.seg button { flex: 1; border: 0; background: none; color: #f5f5f7; font-family: inherit; font-size: 32px; font-weight: 600; padding: 18px 0; border-radius: 21px; cursor: pointer; transition: background .2s; }
+	.seg button.on { background: #636366; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+	.seg i { font-style: normal; color: #a1a1a6; font-weight: 500; margin-left: 6px; }
+
+	/* grouped list */
+	.list { flex: 1; overflow: hidden; border-radius: 40px; background: rgba(255,255,255,.06); }
+	.r { display: flex; align-items: center; gap: 26px; padding: 22px 34px; position: relative; cursor: pointer; transition: background .15s; animation: in .35s ease-out; }
+	.r:hover { background: rgba(255,255,255,.06); }
+	.r + .r::before { content: ""; position: absolute; top: 0; left: 156px; right: 0; height: 1px; background: rgba(255,255,255,.1); }
 	.r .n { flex: 1; min-width: 0; }
-	.r .n b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.r .n small { display: block; color: #9a9ab0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.r .c { font-weight: 900; color: #ffc400; white-space: nowrap; }
-	.r.ok { outline: 3px solid #ffc400; }
-	.r .x { color: #777; padding: 0 6px; }
+	.r .n b { display: block; font-size: 40px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.r .n small { display: block; font-size: 28px; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+	.r .c { font-size: 32px; font-weight: 600; color: #8e8e93; white-space: nowrap; }
+	.r .c.gold { color: #ffd60a; }
+	.r .chev { font-size: 40px; color: #48484a; }
+	.r .i { position: absolute; left: 14px; font-size: 26px; font-weight: 700; color: #48484a; width: 0; }
+	@keyframes in { from { opacity: 0; transform: translateY(-10px); } }
+	.empty { padding: 80px 40px; text-align: center; font-size: 36px; color: #8e8e93; line-height: 1.4; }
+
+	.av { width: 100px; height: 100px; border-radius: 50%; object-fit: cover; background: linear-gradient(135deg, #5e5ce6, #bf5af2); display: inline-flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 700; color: #fff; flex: none; }
+	.now .av { font-size: 76px; }
+
+	.next { border: 0; border-radius: 40px; padding: 34px; background: #0a84ff; color: #fff; font-family: inherit; font-size: 42px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 30px rgba(10,132,255,.35); }
+	.next:active { transform: scale(.98); }
+	.hint { text-align: center; font-size: 24px; color: #636366; margin-top: -14px; }
 </style>
 </head>
 <body>
-<header>
-	<h1>📱 PROFİL PANELİ</h1>
-	<span class="v" id="v">👥 ?</span>
-	<button class="big" id="next">▶ SIRADAKİ (Boşluk)</button>
-	<label><input type="checkbox" id="hide" checked> bakılanları gizle</label>
-	<span id="msg"></span>
-</header>
-<div class="cols">
-	<div class="col"><h2>➕ TAKİP EDENLER (en yeni üstte)</h2><div id="f"></div></div>
-	<div class="col"><h2>🎁 HEDİYE ATANLAR</h2><div id="g"></div></div>
-	<div class="col"><h2>💬 YORUM YAZANLAR</h2><div id="c"></div></div>
+<div id="stage">
+	<div class="wrap">
+		<div class="title"><h1>Profiller</h1><span class="pill" id="v">👥 —</span></div>
+		<div class="now" id="now"></div>
+		<div class="seg" id="seg">
+			<button data-t="f" class="on">Takip <i id="nf"></i></button>
+			<button data-t="g">Hediye <i id="ng"></i></button>
+			<button data-t="c">Yorum <i id="nc"></i></button>
+		</div>
+		<div class="list" id="list"></div>
+		<button class="next" id="next">Sıradaki Profil →</button>
+		<div class="hint">boşluk = sıradaki · satıra tıkla = telefonda aç</div>
+	</div>
 </div>
 <script>
-const TL_PER_VIEWER = 0.5, TL_PER_COIN = 0.6, FLOOR = 60;
-let data = { viewers: 0, people: [] };
+let data = { viewers: 0, people: [] }, tab = 'f', current = null;
+const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const minCoins = () => Math.max(FLOOR, Math.ceil(data.viewers * TL_PER_VIEWER / TL_PER_COIN / 10) * 10);
-function row(p, extra) {
-	const img = p.avatar ? `<img src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<span class="a">${esc((p.name || '?')[0])}</span>`;
-	return `<div class="r ${p.seen ? 'seen' : ''} ${p.coins >= minCoins() ? 'ok' : ''}" data-u="${esc(p.id)}">${img}<span class="n"><b>${esc(p.name)}</b><small>@${esc(p.id)}${p.said ? ' · ' + esc(p.said) : ''}</small></span><span class="c">${extra}</span>${p.seen ? '<span class="x" data-un="1" title="geri al">↺</span>' : ''}</div>`;
-}
-function queue() {
-	const hide = document.getElementById('hide').checked;
-	return data.people.filter((p) => !(hide && p.seen));
-}
+const av = (p) => p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<span class="av">${esc((p.name || '?')[0].toUpperCase())}</span>`;
+const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? 'şimdi' : s < 3600 ? `${Math.floor(s / 60)} dk önce` : `${Math.floor(s / 3600)} sa önce`; };
+const lists = () => {
+	const un = data.people.filter((p) => !p.seen);
+	return {
+		f: un.filter((p) => p.follow).sort((a, b) => b.last - a.last),
+		g: un.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins),
+		c: un.filter((p) => p.comments > 0).sort((a, b) => b.last - a.last),
+	};
+};
 function render() {
-	const m = minCoins(), list = queue();
-	document.getElementById('v').textContent = `👥 ${data.viewers || '?'} izleyici · min ${m} jeton`;
-	document.getElementById('g').innerHTML = list.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins).map((p) => row(p, `🎁 ${p.coins}`)).join('');
-	document.getElementById('c').innerHTML = list.filter((p) => p.comments > 0).sort((a, b) => b.last - a.last).slice(0, 40).map((p) => row(p, `💬 ${p.comments}`)).join('');
-	document.getElementById('f').innerHTML = list.filter((p) => p.follow).sort((a, b) => b.last - a.last).slice(0, 200).map((p) => row(p, '➕')).join('');
+	const L = lists();
+	$('v').textContent = `👥 ${data.viewers || '—'}`;
+	$('nf').textContent = L.f.length || ''; $('ng').textContent = L.g.length || ''; $('nc').textContent = L.c.length || '';
+	const rows = L[tab].slice(0, 9);
+	$('list').innerHTML = rows.length ? rows.map((p, i) => `<div class="r" data-u="${esc(p.id)}">${av(p)}<span class="n"><b>${esc(p.name)}</b><small>@${esc(p.id)}${tab === 'c' && p.said ? ' · ' + esc(p.said) : ''}</small></span><span class="c ${tab === 'g' ? 'gold' : ''}">${tab === 'g' ? `🎁 ${p.coins}` : ago(p.last)}</span><span class="chev">›</span></div>`).join('')
+		: `<div class="empty">${tab === 'f' ? 'Takip et,<br>profiline bakalım ➕' : tab === 'g' ? 'Hediye atanın profiline<br>önce bakılır 🎁' : 'Henüz yorum yok 💬'}</div>`;
+	const c = current && data.people.find((p) => p.id === current);
+	$('now').innerHTML = c ? `${av(c)}<div><span class="k">● Şu an bakılıyor</span><b>${esc(c.name)}</b><small>@${esc(c.id)}${c.follow ? ' · takip etti' : ''}${c.coins ? ` · 🎁 ${c.coins}` : ''}</small></div>`
+		: `<span class="av">👀</span><div><span class="k">● Sıra bekleniyor</span><b>Takip et</b><small>profiline canlıda bakalım</small></div>`;
 }
 async function load() { try { data = await (await fetch('/data')).json(); render(); } catch {} }
 async function openP(u) {
 	const r = await fetch('/open?u=' + encodeURIComponent(u), { method: 'POST' });
-	document.getElementById('msg').textContent = r.ok ? `✅ telefonda açıldı: @${u}` : `❌ açılamadı: @${u}`;
+	if (r.ok) { current = u; $('now').classList.remove('pop'); void $('now').offsetWidth; $('now').classList.add('pop'); }
 	load();
 }
-function next() {
-	const unseen = data.people.filter((p) => !p.seen);
-	const pick = unseen.filter((p) => p.follow).sort((a, b) => b.last - a.last)[0] || unseen.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins)[0] || unseen.filter((p) => p.comments > 0).sort((a, b) => b.last - a.last)[0];
-	if (pick) openP(pick.id); else document.getElementById('msg').textContent = 'sırada kimse yok';
-}
+function next() { const L = lists(); const p = L[tab][0] || L.f[0] || L.g[0] || L.c[0]; if (p) openP(p.id); }
 document.body.addEventListener('click', (e) => {
-	const r = e.target.closest('.r'); if (!r) return;
-	if (e.target.dataset.un) fetch('/unseen?u=' + encodeURIComponent(r.dataset.u), { method: 'POST' }).then(load);
-	else openP(r.dataset.u);
+	const b = e.target.closest('.seg button'); if (b) { tab = b.dataset.t; document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); return render(); }
+	const r = e.target.closest('.r'); if (r) openP(r.dataset.u);
 });
-document.getElementById('next').onclick = next;
-document.getElementById('hide').onchange = render;
+$('next').onclick = next;
 addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); next(); } });
-setInterval(load, 1000); load();
+const stage = $('stage');
+function fit() { stage.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 1920)})`; }
+addEventListener('resize', fit); fit();
+setInterval(load, 1000); load(); setInterval(render, 15000);
 </script>
 </body>
 </html>
