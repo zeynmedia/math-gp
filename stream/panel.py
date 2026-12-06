@@ -201,9 +201,9 @@ def auto_loop():
                     pick["seen"] = True
             if not pick:
                 auto["current"] = ""
-                if time.time() >= next_idle_refresh:  # nobody waiting: refresh the list now and then
-                    refresh_list()
-                    next_idle_refresh = time.time() + 5
+                if time.time() >= next_idle_refresh:  # nobody waiting: refresh the list once in a while
+                    if refresh_list():
+                        next_idle_refresh = time.time() + 30
                 continue
             auto["current"] = pick["id"]
             log("inceleniyor:", pick["id"])
@@ -212,7 +212,6 @@ def auto_loop():
             review(auto["secs"])
             adb("input", "keyevent", "4")  # back to the "Yeni takipçiler" list
             time.sleep(0.5)
-            refresh_list()
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)
