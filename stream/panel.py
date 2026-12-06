@@ -86,7 +86,7 @@ def touch(u, **kw):
 
 def tiktok():
     from TikTokLive import TikTokLiveClient
-    from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent, RoomUserSeqEvent
+    from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent, LikeEvent, RoomUserSeqEvent
     while True:
         try:
             asyncio.set_event_loop(asyncio.new_event_loop())
@@ -114,6 +114,10 @@ def tiktok():
                         p["said_times"] = (p.get("said_times", []) + [time.time()])[-10:]
                 if p is not None:
                     guess(p, text, ts)
+
+            @c.on(LikeEvent)
+            async def _l(ev):
+                touch(ev.user, liked_at=time.time())
 
             @c.on(FollowEvent)
             async def _f(ev):
@@ -337,7 +341,7 @@ def decide():
     log("bildi:", p["id"], game["word"])
 
 
-ACTIVE_N, ACTIVE_S = 3, 30  # a follower is looked at after 3 comments within 30 seconds
+ACTIVE_N, ACTIVE_S = 1, 60  # follower + a comment + a like within the last minute
 GIFT_MIN = 100  # coins: a gift this big goes on screen at once (a rose is 1)
 
 
@@ -361,7 +365,8 @@ def auto_loop():
                 # follow + a comment in the last minute = still watching; someone who followed and left is skipped
                 # (not lost: a new comment puts them back in line)
                 active = time.time() - ACTIVE_S
-                fol = sorted([p for p in un if p["follow"] and sum(t >= active for t in p.get("said_times", [])) >= ACTIVE_N], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
+                fol = sorted([p for p in un if (p["follow"] or p.get("fstat", 0) >= 1) and p.get("said_at", 0) >= active and p.get("liked_at", 0) >= active],
+                             key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []  # follow + comment + like
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
