@@ -116,7 +116,7 @@ window.ttEvent = (e) => {
 	else if (e.type === 'like') { const add = Math.min(200, 15 + (e.count || 1) * 10); grow(p, add); bumpCam(p); p.pulseAt = now; popText(p, `+${score(add)} ❤️`, '', '#ff4d6d'); }
 	else if (e.type === 'follow') {
 		p.gold = true; grow(p, 300);
-		spotlight(name, 'TAKİP ETTİ!', '+300 · ALTIN hücre 🥇');
+		spotlight(name, 'TAKİP ETTİ!', '+3000 · ALTIN hücre 🥇');
 		emit('ag_follow', {user: name});
 	} else if (e.type === 'gift') {
 		const coins = Math.max(1, e.diamonds || 1), add = Math.min(6000, coins * 300);
@@ -127,7 +127,7 @@ window.ttEvent = (e) => {
 };
 window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user, text});
 // on YouTube there are no likes or roses: Super Chat is the big move, a new member counts as a follow
-if (params.get('yt')) $('status').innerHTML = '💬 her yorum = BÜYÜ &nbsp; ⭐ üye +300 &nbsp; 💲 Super Chat = DEV';
+if (params.get('yt')) $('status').innerHTML = '💬 her yorum = BÜYÜ &nbsp; ⭐ üye +3000 &nbsp; 💲 Super Chat = DEV';
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
 // every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
