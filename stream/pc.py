@@ -356,6 +356,23 @@ def encoder_args():
     return ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-b:v", "3500k", "-maxrate", "3500k", "-bufsize", "7000k"]
 
 
+MIC_FILE = Path(__file__).with_name("mic.txt")
+
+
+def find_mic():
+    """The microphone whose voice ducks the music: MGP_MIC or stream/mic.txt (a DirectShow device name), only if
+    it is plugged in right now. "off" turns it off."""
+    want = (os.environ.get("MGP_MIC") or (MIC_FILE.read_text(encoding="utf-8").strip() if MIC_FILE.exists() else "")).strip()
+    if not want or want.lower() == "off":
+        return ""
+    try:
+        listing = subprocess.run(["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15).stderr
+    except Exception:
+        return ""
+    return want if f'"{want}"' in listing else ""
+
+
 def start_ffmpeg(key, enc, voice=False):
     tracks = sorted((WEB / "assets" / "music").glob("*.mp3"))
     random.shuffle(tracks)
@@ -376,6 +393,17 @@ def start_ffmpeg(key, enc, voice=False):
         vf = ["-vf", f"fps={FPS},scale={OUT_W}:{OUT_H},format=yuv420p"]
     if WINDOW:  # sound only: music (+ commentary) to the speakers
         voice_in = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"tcp://127.0.0.1:{VOICE_PORT}?listen=1"] if voice else []
+        mic = "" if voice else find_mic()
+        if mic:  # the streamer's mic only steers the music (ducks it while they talk); it is not played out
+            log("mikrofon dinleniyor (konuşunca müzik kısılır):", mic)
+            mic_in = ["-f", "dshow", "-audio_buffer_size", "50", "-i", f"audio={mic}"]
+            mix = ("[0:a]volume=0.35,aresample=44100,aformat=channel_layouts=stereo[m];"
+                   "[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=3[k];"
+                   "[m][k]sidechaincompress=threshold=0.02:ratio=5:attack=20:release=700[a]")
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", *([] if radio else ["-re"]), *music_in, *mic_in,
+                   "-filter_complex", mix, "-map", "[a]", "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
+                   "-f", "mpegts", f"udp://127.0.0.1:{SPEAKER_PORT}?pkt_size=1316"]
+            return subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         mix = ("[0:a]volume=0.35,aresample=44100,aformat=channel_layouts=stereo[m];"
                "[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.6,asplit[v1][v2];"
                "[m][v1]sidechaincompress=threshold=0.015:ratio=10:attack=15:release=450[md];"
