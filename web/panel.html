@@ -106,7 +106,7 @@ const lists = () => {
 const EMPTY = { f: ['Takip et', 'Takip edenlerin profiline canlıda bakıyoruz.'], g: ['Henüz hediye yok', 'Hediye gönderenler önce gelir.'] };
 function render() {
 	const L = lists();
-	$('v').textContent = `Limit ${minCoins()} jeton`;
+	$('v').textContent = data.auto && data.auto.note ? data.auto.note : `Limit ${minCoins()} jeton`; $('v').style.color = data.auto && data.auto.note ? '#ff453a' : '';
 	const m = minCoins(), ok = L.g.filter((p) => p.coins >= m).length;
 	$('nf').textContent = L.f.length || ''; $('ng').textContent = ok || '';
 	const rows = L[tab].slice(0, 8);

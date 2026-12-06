@@ -15,7 +15,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": False, "secs": 10, "current": ""}
+auto = {"on": False, "secs": 10, "current": "", "note": ""}
 lock = threading.Lock()
 
 
@@ -118,35 +118,81 @@ def review(secs):
             time.sleep(0.1)
 
 
+def screen():
+    """Phone screenshot as a grayscale PIL image."""
+    from io import BytesIO
+    from PIL import Image
+    png = subprocess.run([str(ADB), "exec-out", "screencap", "-p"], capture_output=True, timeout=10).stdout
+    return Image.open(BytesIO(png)).convert("L")
+
+
+def ahash(im):
+    small = im.resize((16, 8))
+    px = list(small.getdata())
+    avg = sum(px) / len(px)
+    return sum(1 << i for i, v in enumerate(px) if v > avg)
+
+
+def similar(a, b, tol=10):
+    return bin(a ^ b).count("1") <= tol
+
+
+REF = HERE / "takipci-ekrani.png"  # the "Yeni takipçiler" header, cropped at (230,110)-(850,200) on 1080x2316
+ROW0, STEP, ROWS, ROW_X = 430, 220, 8, 330
+
+
+def on_list(im):
+    from PIL import Image
+    ref = Image.open(REF).convert("L")
+    return similar(ahash(im.crop((230, 110, 850, 200))), ahash(ref), 8)
+
+
 def auto_loop():
-    """Auto mode: newest follower (or a gifter over the limit) -> profile for N seconds -> back -> next.
-    Idle: the streamer's own profile stays on the phone."""
-    idle_shown = False
+    """Auto mode on the phone's "Yeni takipçiler" screen: tap the first follower not looked at yet, look at the
+    profile (scroll down and up), back to the list, next. When every row on screen is done: pull to refresh, wait."""
+    seen_rows = []  # ahash of avatar+name crops already reviewed
     while True:
         time.sleep(0.5)
         if not auto["on"]:
-            idle_shown = False
             continue
-        with lock:
-            limit = max(60, -(-int(viewers[0] * 0.5 / 0.6) // 10) * 10)
-            un = [p for p in people.values() if not p["seen"]]
-            rich = sorted([p for p in un if p["coins"] >= limit], key=lambda p: -p["coins"])
-            fol = sorted([p for p in un if p["follow"]], key=lambda p: -p["last"])
-            pick = (rich or fol or [None])[0]
-            if pick:
-                pick["seen"] = True
-        if not pick:
-            if not idle_shown:
-                open_profile(USER.lstrip("@"))
-                auto["current"] = ""
-                idle_shown = True
-            continue
-        idle_shown = False
-        auto["current"] = pick["id"]
-        open_profile(pick["id"])
-        review(auto["secs"])
-        adb("input", "keyevent", "4")  # back
-        time.sleep(0.8)
+        try:
+            im = screen()
+            if not on_list(im):
+                adb("input", "keyevent", "4")  # maybe still on a profile: one back
+                time.sleep(1.2)
+                im = screen()
+                if not on_list(im):
+                    auto["on"] = False
+                    auto["note"] = "Telefon 'Yeni takipçiler' ekranında değil: o ekranı aç, sonra Otomatik'e bas"
+                    log(auto["note"])
+                    continue
+            auto["note"] = ""
+            pick = None
+            for i in range(ROWS):
+                y = ROW0 + i * STEP
+                h = ahash(im.crop((0, y - 100, 680, y + 100)))
+                if not any(similar(h, s) for s in seen_rows):
+                    pick = (i, y, h)
+                    break
+            if pick is None:  # all done: refresh the list and wait for new followers
+                adb("input", "swipe", "540", "500", "540", "1500", "400")
+                end = time.time() + 6
+                while time.time() < end and auto["on"]:
+                    time.sleep(0.2)
+                continue
+            i, y, h = pick
+            seen_rows.append(h)
+            del seen_rows[:-400]
+            auto["current"] = f"liste #{i + 1}"
+            log("inceleniyor: satır", i + 1)
+            adb("input", "tap", str(ROW_X), str(y))
+            time.sleep(1.5)
+            review(auto["secs"])
+            adb("input", "keyevent", "4")  # back to the list
+            time.sleep(1.2)
+        except Exception as e:
+            log("otomatik hata:", type(e).__name__, str(e)[:80])
+            time.sleep(2)
 
 
 class H(BaseHTTPRequestHandler):
