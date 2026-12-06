@@ -130,7 +130,7 @@ async function load() {
 		render();
 	} catch {}
 }
-$('auto').onclick = () => fetch('/auto?on=' + (data.auto && data.auto.on ? 0 : 1) + '&secs=10', { method: 'POST' }).then(load);
+$('auto').onclick = () => fetch('/auto?on=' + (data.auto && data.auto.on ? 0 : 1) + '&secs=5', { method: 'POST' }).then(load);
 async function openP(u) {
 	const r = await fetch('/open?u=' + encodeURIComponent(u), { method: 'POST' });
 	if (r.ok) { current = u; $('now').classList.remove('pop'); void $('now').offsetWidth; $('now').classList.add('pop'); }

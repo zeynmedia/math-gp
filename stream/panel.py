@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": False, "secs": 10, "current": "", "note": ""}
+auto = {"on": True, "secs": 5, "current": "", "note": ""}
 lock = threading.Lock()
 
 
@@ -192,10 +192,10 @@ def auto_loop():
             auto["current"] = pick["id"]
             log("inceleniyor:", pick["id"])
             open_profile(pick["id"])
-            time.sleep(1.2)
+            time.sleep(0.8)
             review(auto["secs"])
-            adb("input", "keyevent", "4")  # back to the list
-            time.sleep(1.2)
+            adb("input", "keyevent", "4")  # close it so profiles don't pile up
+            time.sleep(0.3)
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)
