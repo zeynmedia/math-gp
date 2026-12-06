@@ -50,7 +50,25 @@ function player(name, bot = false) {
 	if (!p) { p = {name, bot, color: colorOf(name), avatar: '', img: null, gold: false, cells: [], target: {x: 1600, y: 1600}, steerUntil: 0, alive: false, nextThink: 0, wander: rand(0, TAU), bornAt: 0, ateAt: 0}; players.set(name, p); }
 	return p;
 }
-function setAvatar(p, url) { if (url && url !== p.avatar) { p.avatar = url; p.img = new Image(); p.img.referrerPolicy = 'no-referrer'; p.img.src = url; } }
+// TikTok LIVE only sends a 72px photo: upscale it once, in steps with high-quality smoothing, so big cells look soft, not blocky
+function setAvatar(p, url) {
+	if (!url || url === p.avatar) return;
+	p.avatar = url; p.photo = null;
+	const im = new Image(); im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+	im.onload = () => {
+		let src = im, w = im.naturalWidth;
+		try {
+			while (w < 512) {
+				const n = Math.min(512, w * 2), c = document.createElement('canvas'); c.width = c.height = n;
+				const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, n, n);
+				src = c; w = n;
+			}
+		} catch { src = im; }
+		p.photo = src;
+	};
+	im.onerror = () => { if (im.crossOrigin) { im.crossOrigin = null; im.src = url + ''; } };
+	im.src = url;
+}
 const massOf = (p) => p.cells.reduce((s, c) => s + c.mass, 0);
 const score = (m) => Math.round(m * 10).toLocaleString('tr');
 const biggest = (p) => p.cells.reduce((a, c) => (!a || c.mass > a.mass ? c : a), null);
@@ -409,8 +427,8 @@ function drawCell(c, t) {
 	for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, rr = r + (Math.sin(a * 7 + t * 0.005 + x * 0.01) + Math.sin(a * 11 - t * 0.003)) * amp * 0.5; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
 	ctx.closePath();
 	ctx.fillStyle = p.color; ctx.fill();
-	if (p.img?.complete && p.img.naturalWidth) { ctx.save(); ctx.clip(); ctx.drawImage(p.img, x - r, y - r, 2 * r, 2 * r); ctx.restore(); }
-	const photo = p.img?.complete && p.img.naturalWidth;
+	const photo = p.photo;
+	if (photo) { ctx.save(); ctx.clip(); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(photo, x - r, y - r, 2 * r, 2 * r); ctx.restore(); }
 	ctx.lineWidth = p.gold ? Math.max(5 / curZ, r * 0.06) : photo ? Math.max(2.5 / curZ, r * 0.025) : Math.max(4 / curZ, r * 0.07);
 	ctx.strokeStyle = p.gold ? '#ffc400' : photo ? '#fff' : shade(p.color); ctx.stroke();
 	const sr = r * curZ;
