@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 6, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False, "words": False, "queue": 0, "wheel": None, "round_start": 0, "round_end": 0}
+auto = {"on": True, "secs": 6, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": True, "words": False, "queue": 0, "wheel": None, "round_start": 0, "round_end": 0}
 lock = threading.Lock()
 
 
@@ -361,8 +361,18 @@ def pool_now():  # everyone who followed and hasn't been looked at, in the order
     return sorted([p for p in people.values() if not p["seen"] and p["follow"]], key=lambda p: p.get("followed", p["last"]))
 
 
+def viewers_now():
+    try:
+        return int(viewers[0] or 0)
+    except Exception:
+        return 0
+
+
 def show(pick, waiting):
-    secs = auto["secs"] + (3 if pick.get("coins", 0) >= GIFT_MIN else 0)  # gifters get 3 s more
+    v = viewers_now()  # more viewers -> faster, so the line keeps moving
+    base = auto["secs"] if v < 20 else 4 if v < 50 else 3 if v < 100 else 2
+    secs = base + (3 if pick.get("coins", 0) >= GIFT_MIN else 0)  # gifters get 3 s more
+    auto["secs_now"] = secs
     auto["current"] = pick["id"]
     auto["card"] = dict(pick, waiting=waiting)
     log("kart:", pick["id"])
