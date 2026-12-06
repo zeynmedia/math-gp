@@ -8,7 +8,8 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).parent
 PORT = 8770
-ADB = shutil.which("adb") or next(iter(Path(os.environ.get("LOCALAPPDATA", "")).glob("Microsoft/WinGet/Packages/Genymobile.scrcpy*/*/adb.exe")), None)
+# scrcpy's own adb first: a different adb version restarts the adb server and drops the phone mirror
+ADB = next(iter(Path(os.environ.get("LOCALAPPDATA", "")).glob("Microsoft/WinGet/Packages/Genymobile.scrcpy*/*/adb.exe")), None) or shutil.which("adb")
 USER = os.environ.get("MGP_TIKTOK") or ((HERE / "tiktok_user.txt").read_text(encoding="utf-8").strip() if (HERE / "tiktok_user.txt").exists() else "evora.gp")
 NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
