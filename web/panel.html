@@ -3,107 +3,142 @@
 <head>
 <meta charset="utf-8">
 <title>PROFİL PANELİ</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
 <style>
 	* { box-sizing: border-box; margin: 0; padding: 0; }
 	html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
-	/* 1080x1920 stage scaled to the window: TikTok's 9:16 */
-	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden;
-		background: radial-gradient(120% 60% at 50% 0%, #1c1c24 0%, #000 70%);
-		color: #f5f5f7; font-family: -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-	/* TikTok's own top bar covers ~230px */
-	.wrap { position: absolute; top: 250px; left: 48px; right: 48px; bottom: 60px; display: flex; flex-direction: column; gap: 28px; }
+	/* 1080x1920 stage scaled to the window: TikTok 9:16. iOS dark system colours. */
+	#stage { position: absolute; left: 50%; top: 50%; width: 1080px; height: 1920px; overflow: hidden; background: #000; color: #fff;
+		font-family: -apple-system, "SF Pro Text", Inter, "Segoe UI", sans-serif; font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; }
+	.wrap { position: absolute; top: 250px; left: 40px; right: 40px; bottom: 56px; display: flex; flex-direction: column; }
 
-	.title { display: flex; align-items: flex-end; justify-content: space-between; }
-	.title h1 { font-size: 76px; font-weight: 700; letter-spacing: -2px; }
-	.title .pill { font-size: 30px; font-weight: 600; color: #a1a1a6; background: rgba(255,255,255,.08); padding: 12px 24px; border-radius: 40px; }
+	.large { display: flex; align-items: baseline; justify-content: space-between; padding: 0 12px; margin-bottom: 26px; }
+	.large h1 { font-size: 82px; font-weight: 700; letter-spacing: -0.025em; }
+	.large span { font-size: 32px; color: rgba(235,235,245,.6); font-variant-numeric: tabular-nums; }
 
-	/* the profile on screen now */
-	.now { display: flex; align-items: center; gap: 30px; padding: 30px; border-radius: 44px; background: rgba(255,255,255,.07); backdrop-filter: blur(30px); border: 1px solid rgba(255,255,255,.1); }
-	.now .av { width: 170px; height: 170px; }
-	.now .k { font-size: 26px; font-weight: 600; color: #30d158; letter-spacing: 1px; text-transform: uppercase; }
-	.now b { display: block; font-size: 56px; font-weight: 700; letter-spacing: -1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 700px; }
-	.now small { display: block; font-size: 32px; color: #a1a1a6; margin-top: 4px; }
-	.now.pop { animation: pop .45s cubic-bezier(.2,1.4,.4,1); }
-	@keyframes pop { from { transform: scale(.96); opacity: .4; } }
+	.section { font-size: 28px; font-weight: 400; color: rgba(235,235,245,.6); text-transform: uppercase; letter-spacing: 0.02em; padding: 0 32px 12px; }
 
-	/* segmented control */
-	.seg { display: flex; padding: 6px; border-radius: 26px; background: rgba(118,118,128,.24); }
-	.seg button { flex: 1; border: 0; background: none; color: #f5f5f7; font-family: inherit; font-size: 32px; font-weight: 600; padding: 18px 0; border-radius: 21px; cursor: pointer; transition: background .2s; }
-	.seg button.on { background: #636366; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
-	.seg i { font-style: normal; color: #a1a1a6; font-weight: 500; margin-left: 6px; }
+	.card { background: #1c1c1e; border-radius: 34px; overflow: hidden; }
+	.now { display: flex; align-items: center; gap: 30px; padding: 30px 32px; margin-bottom: 44px; }
+	.now .av { width: 156px; height: 156px; font-size: 62px; }
+	.now .t { min-width: 0; flex: 1; }
+	.now b { display: block; font-size: 52px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.now small { display: block; font-size: 32px; color: rgba(235,235,245,.6); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.now .live { display: inline-flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 600; color: #30d158; margin-bottom: 8px; letter-spacing: 0.02em; text-transform: uppercase; }
+	.now .live::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: #30d158; }
+	.now .live.wait { color: rgba(235,235,245,.6); } .now .live.wait::before { background: rgba(235,235,245,.3); }
+	.now.pop { animation: pop .4s cubic-bezier(.3,1.3,.5,1); }
+	@keyframes pop { from { transform: scale(.97); } }
 
-	/* grouped list */
-	.list { flex: 1; overflow: hidden; border-radius: 40px; background: rgba(255,255,255,.06); }
-	.r { display: flex; align-items: center; gap: 26px; padding: 22px 34px; position: relative; cursor: pointer; transition: background .15s; animation: in .35s ease-out; }
-	.r:hover { background: rgba(255,255,255,.06); }
-	.r + .r::before { content: ""; position: absolute; top: 0; left: 156px; right: 0; height: 1px; background: rgba(255,255,255,.1); }
+	.seg { display: flex; padding: 5px; margin: 0 0 26px; border-radius: 22px; background: rgba(118,118,128,.24); position: relative; }
+	.seg button { flex: 1; position: relative; z-index: 1; border: 0; background: none; color: #fff; font-family: inherit; font-size: 30px; font-weight: 500; padding: 16px 0; cursor: pointer; }
+	.seg button.on { font-weight: 600; }
+	.seg button span { color: rgba(235,235,245,.6); font-weight: 400; margin-left: 8px; font-variant-numeric: tabular-nums; }
+	.seg .thumb { position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 2); border-radius: 18px; background: #636366; box-shadow: 0 3px 8px rgba(0,0,0,.12), 0 3px 1px rgba(0,0,0,.04); transition: transform .3s cubic-bezier(.3,1,.4,1); }
+
+	.list { flex: 1; margin-bottom: 30px; }
+	.r { display: flex; align-items: center; gap: 28px; padding: 0 0 0 32px; cursor: pointer; animation: in .3s ease-out; }
+	.r:active, .r:hover { background: #2c2c2e; }
+	.r .av { width: 96px; height: 96px; font-size: 40px; margin: 20px 0; }
+	.r .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 20px; align-self: stretch; padding-right: 30px; }
+	.r + .r .body { border-top: 1px solid rgba(84,84,88,.6); }
 	.r .n { flex: 1; min-width: 0; }
-	.r .n b { display: block; font-size: 40px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.r .n small { display: block; font-size: 28px; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-	.r .c { font-size: 32px; font-weight: 600; color: #8e8e93; white-space: nowrap; }
-	.r .c.gold { color: #ffd60a; }
-	.r .chev { font-size: 40px; color: #48484a; }
-	.r .i { position: absolute; left: 14px; font-size: 26px; font-weight: 700; color: #48484a; width: 0; }
-	@keyframes in { from { opacity: 0; transform: translateY(-10px); } }
-	.empty { padding: 80px 40px; text-align: center; font-size: 36px; color: #8e8e93; line-height: 1.4; }
+	.r .n b { display: block; font-size: 38px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.r .n small { display: block; font-size: 29px; color: rgba(235,235,245,.6); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.r .c { font-size: 31px; color: rgba(235,235,245,.6); white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.r .chev { width: 18px; height: 30px; flex: none; }
+	@keyframes in { from { opacity: 0; } }
+	/* over the limit: these get reviewed */
+	.r.hi { background: linear-gradient(90deg, rgba(255,214,10,.16), rgba(255,214,10,.04)); }
+	.r.hi .av { box-shadow: 0 0 0 5px #000, 0 0 0 9px #ffd60a, 0 0 34px rgba(255,214,10,.55); }
+	.r.hi .n b { color: #ffd60a; font-weight: 600; }
+	.r.hi .c { color: #ffd60a; font-weight: 600; }
+	.r.hi { animation: in .3s ease-out, glow 2.4s ease-in-out infinite; }
+	@keyframes glow { 50% { background-color: rgba(255,214,10,.08); } }
+	.r.lo { opacity: .45; }
+	.empty { padding: 90px 50px; text-align: center; }
+	.empty b { display: block; font-size: 40px; font-weight: 600; }
+	.empty small { display: block; font-size: 31px; color: rgba(235,235,245,.6); margin-top: 12px; line-height: 1.35; }
 
-	.av { width: 100px; height: 100px; border-radius: 50%; object-fit: cover; background: linear-gradient(135deg, #5e5ce6, #bf5af2); display: inline-flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 700; color: #fff; flex: none; }
-	.now .av { font-size: 76px; }
+	/* contact-style monogram */
+	.av { border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 500; color: #fff; background: linear-gradient(180deg, #a5abb8, #858994); }
 
-	.next { border: 0; border-radius: 40px; padding: 34px; background: #0a84ff; color: #fff; font-family: inherit; font-size: 42px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 30px rgba(10,132,255,.35); }
-	.next:active { transform: scale(.98); }
-	.hint { text-align: center; font-size: 24px; color: #636366; margin-top: -14px; }
+	.next { border: 0; border-radius: 30px; padding: 32px; background: #0a84ff; color: #fff; font-family: inherit; font-size: 38px; font-weight: 600; cursor: pointer; }
+	.next:active { background: #0071e3; }
+	.autobar { display: flex; gap: 20px; } .autobar .next { flex: 1; }
+	.auto { flex: 1; border: 0; border-radius: 30px; padding: 32px; background: #2c2c2e; color: #fff; font-family: inherit; font-size: 38px; font-weight: 600; cursor: pointer; }
+	.auto.on { background: #30d158; color: #000; }
 </style>
 </head>
 <body>
 <div id="stage">
 	<div class="wrap">
-		<div class="title"><h1>Profiller</h1><span class="pill" id="v">👥 —</span></div>
-		<div class="now" id="now"></div>
+		<div class="large"><h1>Profiller</h1><span id="v"></span></div>
+		<div class="section">Şu an</div>
+		<div class="card now" id="now"></div>
 		<div class="seg" id="seg">
-			<button data-t="f" class="on">Takip <i id="nf"></i></button>
-			<button data-t="g">Hediye <i id="ng"></i></button>
-			<button data-t="c">Yorum <i id="nc"></i></button>
+			<div class="thumb" id="thumb"></div>
+			<button data-t="f" class="on">Takip<span id="nf"></span></button>
+			<button data-t="g">Hediye<span id="ng"></span></button>
 		</div>
-		<div class="list" id="list"></div>
-		<button class="next" id="next">Sıradaki Profil →</button>
-		<div class="hint">boşluk = sıradaki · satıra tıkla = telefonda aç</div>
+		<div class="list"><div class="card" id="list"></div></div>
+		<div class="autobar"><button class="next" id="next">Sıradaki</button><button class="auto" id="auto">Otomatik</button></div>
 	</div>
 </div>
 <script>
 let data = { viewers: 0, people: [] }, tab = 'f', current = null;
+const TABS = ['f', 'g'];
+const TL_PER_VIEWER = 0.5, TL_PER_COIN = 0.6, FLOOR = 60;
+const minCoins = () => Math.max(FLOOR, Math.ceil(data.viewers * TL_PER_VIEWER / TL_PER_COIN / 10) * 10);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const av = (p) => p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<span class="av">${esc((p.name || '?')[0].toUpperCase())}</span>`;
-const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? 'şimdi' : s < 3600 ? `${Math.floor(s / 60)} dk önce` : `${Math.floor(s / 3600)} sa önce`; };
+const initials = (n) => (String(n).replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') || '?').toUpperCase();
+const av = (p) => p.avatar ? `<img class="av" src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<span class="av">${esc(initials(p.name || p.id))}</span>`;
+const chev = '<svg class="chev" viewBox="0 0 12 20"><path d="M2 2l8 8-8 8" fill="none" stroke="rgba(235,235,245,.3)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? 'şimdi' : s < 3600 ? `${Math.floor(s / 60)} dk` : `${Math.floor(s / 3600)} sa`; };
 const lists = () => {
 	const un = data.people.filter((p) => !p.seen);
 	return {
 		f: un.filter((p) => p.follow).sort((a, b) => b.last - a.last),
 		g: un.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins),
-		c: un.filter((p) => p.comments > 0).sort((a, b) => b.last - a.last),
 	};
 };
+const EMPTY = { f: ['Takip et', 'Takip edenlerin profiline canlıda bakıyoruz.'], g: ['Henüz hediye yok', 'Hediye gönderenler önce gelir.'] };
 function render() {
 	const L = lists();
-	$('v').textContent = `👥 ${data.viewers || '—'}`;
-	$('nf').textContent = L.f.length || ''; $('ng').textContent = L.g.length || ''; $('nc').textContent = L.c.length || '';
-	const rows = L[tab].slice(0, 9);
-	$('list').innerHTML = rows.length ? rows.map((p, i) => `<div class="r" data-u="${esc(p.id)}">${av(p)}<span class="n"><b>${esc(p.name)}</b><small>@${esc(p.id)}${tab === 'c' && p.said ? ' · ' + esc(p.said) : ''}</small></span><span class="c ${tab === 'g' ? 'gold' : ''}">${tab === 'g' ? `🎁 ${p.coins}` : ago(p.last)}</span><span class="chev">›</span></div>`).join('')
-		: `<div class="empty">${tab === 'f' ? 'Takip et,<br>profiline bakalım ➕' : tab === 'g' ? 'Hediye atanın profiline<br>önce bakılır 🎁' : 'Henüz yorum yok 💬'}</div>`;
+	$('v').textContent = `Limit ${minCoins()} jeton`;
+	const m = minCoins(), ok = L.g.filter((p) => p.coins >= m).length;
+	$('nf').textContent = L.f.length || ''; $('ng').textContent = ok || '';
+	const rows = L[tab].slice(0, 8);
+	$('list').innerHTML = rows.length ? rows.map((p) => { const hi = tab === 'g' && p.coins >= minCoins(), lo = tab === 'g' && !hi; return `<div class="r ${hi ? 'hi' : ''} ${lo ? 'lo' : ''}" data-u="${esc(p.id)}">${av(p)}<div class="body"><span class="n"><b>${esc(p.name)}</b><small>@${esc(p.id)}</small></span><span class="c">${tab === 'g' ? (hi ? `${p.coins} jeton` : `${p.coins} / ${minCoins()}`) : ago(p.last)}</span>${chev}</div></div>`; }).join('')
+		: `<div class="empty"><b>${EMPTY[tab][0]}</b><small>${EMPTY[tab][1]}</small></div>`;
 	const c = current && data.people.find((p) => p.id === current);
-	$('now').innerHTML = c ? `${av(c)}<div><span class="k">● Şu an bakılıyor</span><b>${esc(c.name)}</b><small>@${esc(c.id)}${c.follow ? ' · takip etti' : ''}${c.coins ? ` · 🎁 ${c.coins}` : ''}</small></div>`
-		: `<span class="av">👀</span><div><span class="k">● Sıra bekleniyor</span><b>Takip et</b><small>profiline canlıda bakalım</small></div>`;
+	$('now').innerHTML = c
+		? `${av(c)}<div class="t"><span class="live">Bakılıyor</span><b>${esc(c.name)}</b><small>@${esc(c.id)}${c.coins ? ` · ${c.coins} jeton` : c.follow ? ' · takip etti' : ''}</small></div>`
+		: `<span class="av">?</span><div class="t"><span class="live wait">Sıra bekleniyor</span><b>Takip et</b><small>Profiline canlıda bakalım</small></div>`;
 }
-async function load() { try { data = await (await fetch('/data')).json(); render(); } catch {} }
+function setTab(t) {
+	tab = t;
+	document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+	$('thumb').style.transform = `translateX(${TABS.indexOf(t) * 100}%)`;
+	render();
+}
+async function load() {
+	try {
+		data = await (await fetch('/data')).json();
+		if (data.auto) { $('auto').classList.toggle('on', data.auto.on); $('auto').textContent = data.auto.on ? `Otomatik açık · ${data.auto.secs} sn` : 'Otomatik'; if (data.auto.on) current = data.auto.current || null; }
+		render();
+	} catch {}
+}
+$('auto').onclick = () => fetch('/auto?on=' + (data.auto && data.auto.on ? 0 : 1) + '&secs=10', { method: 'POST' }).then(load);
 async function openP(u) {
 	const r = await fetch('/open?u=' + encodeURIComponent(u), { method: 'POST' });
 	if (r.ok) { current = u; $('now').classList.remove('pop'); void $('now').offsetWidth; $('now').classList.add('pop'); }
 	load();
 }
-function next() { const L = lists(); const p = L[tab][0] || L.f[0] || L.g[0] || L.c[0]; if (p) openP(p.id); }
+function next() { const L = lists(); const p = L.g.find((x) => x.coins >= minCoins()) || L.f[0]; if (p) openP(p.id); }
 document.body.addEventListener('click', (e) => {
-	const b = e.target.closest('.seg button'); if (b) { tab = b.dataset.t; document.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); return render(); }
+	const b = e.target.closest('.seg button'); if (b) return setTab(b.dataset.t);
 	const r = e.target.closest('.r'); if (r) openP(r.dataset.u);
 });
 $('next').onclick = next;

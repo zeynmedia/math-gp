@@ -15,6 +15,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
+auto = {"on": False, "secs": 10, "current": ""}
 lock = threading.Lock()
 
 
@@ -92,6 +93,44 @@ def open_profile(uid):
     return r.returncode == 0
 
 
+def adb(*args):
+    if ADB:
+        subprocess.run([str(ADB), "shell", *args], capture_output=True, timeout=10)
+
+
+def auto_loop():
+    """Auto mode: newest follower (or a gifter over the limit) -> profile for N seconds -> back -> next.
+    Idle: the streamer's own profile stays on the phone."""
+    idle_shown = False
+    while True:
+        time.sleep(0.5)
+        if not auto["on"]:
+            idle_shown = False
+            continue
+        with lock:
+            limit = max(60, -(-int(viewers[0] * 0.5 / 0.6) // 10) * 10)
+            un = [p for p in people.values() if not p["seen"]]
+            rich = sorted([p for p in un if p["coins"] >= limit], key=lambda p: -p["coins"])
+            fol = sorted([p for p in un if p["follow"]], key=lambda p: -p["last"])
+            pick = (rich or fol or [None])[0]
+            if pick:
+                pick["seen"] = True
+        if not pick:
+            if not idle_shown:
+                open_profile(USER.lstrip("@"))
+                auto["current"] = ""
+                idle_shown = True
+            continue
+        idle_shown = False
+        auto["current"] = pick["id"]
+        open_profile(pick["id"])
+        end = time.time() + auto["secs"]
+        while time.time() < end and auto["on"]:
+            time.sleep(0.2)
+        adb("input", "keyevent", "4")  # back
+        time.sleep(0.8)
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -110,7 +149,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, (HERE.parent / "web" / "panel.html").read_text(encoding="utf-8"), "text/html; charset=utf-8")
         if u.path == "/data":
             with lock:
-                return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values())}, ensure_ascii=False), "application/json")
+                return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values()), "auto": auto}, ensure_ascii=False), "application/json")
         self.send(404, "", "text/plain")
 
     def do_POST(self):
@@ -123,6 +162,13 @@ class H(BaseHTTPRequestHandler):
                 if uid in people:
                     people[uid]["seen"] = True
             return self.send(200 if ok else 400, "ok" if ok else "hata", "text/plain")
+        if u.path == "/auto":
+            auto["on"] = (q.get("on") or ["0"])[0] == "1"
+            secs = (q.get("secs") or [""])[0]
+            if secs.isdigit():
+                auto["secs"] = max(3, min(60, int(secs)))
+            log("otomatik:", auto["on"], auto["secs"], "sn")
+            return self.send(200, "ok", "text/plain")
         if u.path == "/unseen":
             with lock:
                 if uid in people:
@@ -135,5 +181,6 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     log("adb:", ADB or "YOK")
     threading.Thread(target=tiktok, daemon=True).start()
+    threading.Thread(target=auto_loop, daemon=True).start()
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
