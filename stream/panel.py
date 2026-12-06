@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": False}
+auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": True}
 lock = threading.Lock()
 
 
@@ -49,7 +49,12 @@ def saver():
 
 def touch(u, **kw):
     last_event[0] = time.time()
-    uid = getattr(u, "display_id", "") or getattr(u, "unique_id", "") or ""
+    uid = getattr(u, "display_id", "") or getattr(u, "unique_id", "") or getattr(u, "nickname", "") or str(getattr(u, "id", "") or "")
+    try:  # stream/panel.log: what arrives (gitignored)
+        with open(HERE / "panel.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {uid!r} {getattr(u, 'nickname', '')!r} {kw}\n")
+    except OSError:
+        pass
     if not uid:
         return None
     with lock:
@@ -212,8 +217,16 @@ def phone_loop():
     """The phone stays on "Yeni takipçiler" and refreshes it every few seconds, so viewers see the list update."""
     while True:
         time.sleep(8)
-        if auto["on"] and not auto["phone"]:
+        if auto["on"] and (not auto["phone"] or not auto["card"] or auto["card"].get("waiting", 0) == 0):
             refresh_list()
+
+
+GIFT_MIN = 100  # coins: a gift this big goes on screen at once (a rose is 1)
+
+
+def new_gifter():
+    with lock:
+        return any(not p["seen"] and p["coins"] >= GIFT_MIN for p in people.values())
 
 
 def auto_loop():
@@ -226,9 +239,8 @@ def auto_loop():
             continue
         try:
             with lock:
-                limit = max(60, -(-int(viewers[0] * 0.5 / 0.6) // 10) * 10)
                 un = [p for p in people.values() if not p["seen"]]
-                rich = sorted([p for p in un if p["coins"] >= limit], key=lambda p: -p["coins"])
+                rich = sorted([p for p in un if p["coins"] >= GIFT_MIN], key=lambda p: -p["coins"])
                 fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"]))
                 pick = (rich or fol or [None])[0]
                 if pick:
@@ -244,11 +256,16 @@ def auto_loop():
                 open_profile(pick["id"])
                 time.sleep(0.8)
                 review(auto["secs"])
-                adb("input", "keyevent", "4")
+                for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
+                    adb("input", "keyevent", "4")
+                    time.sleep(0.9)
+                    if on_list(screen()):
+                        break
+                time.sleep(1.0)  # the list stays on screen for a moment
             else:
                 end = time.time() + auto["secs"]
-                while time.time() < end and auto["on"]:
-                    time.sleep(0.1)
+                while time.time() < end and auto["on"] and (pick["coins"] >= GIFT_MIN or not new_gifter()):
+                    time.sleep(0.1)  # a 100+ coin gift cuts in at once
         except Exception as e:
             log("otomatik hata:", type(e).__name__, str(e)[:80])
             time.sleep(2)

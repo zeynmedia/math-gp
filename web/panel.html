@@ -89,7 +89,7 @@
 let data = { viewers: 0, people: [] }, tab = 'f', current = null;
 const TABS = ['f', 'g'];
 const TL_PER_VIEWER = 0.5, TL_PER_COIN = 0.6, FLOOR = 60;
-const minCoins = () => Math.max(FLOOR, Math.ceil(data.viewers * TL_PER_VIEWER / TL_PER_COIN / 10) * 10);
+const minCoins = () => 100;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const initials = (n) => (String(n).replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('') || '?').toUpperCase();
