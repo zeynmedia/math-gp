@@ -42,6 +42,7 @@
 	.p .av { width: 140px; height: 140px; font-size: 54px; }
 	.p b { font-size: 28px; font-weight: 600; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.p small { font-size: 24px; color: rgba(235,235,245,.6); }
+	.p .un { font-size: 24px; color: rgba(235,235,245,.6); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -6px; }
 	.gift .p .av { box-shadow: 0 0 0 5px #000, 0 0 0 9px #ffd60a; }
 	.gift .p small { color: #ffd60a; font-weight: 600; }
 	.empty { font-size: 30px; color: rgba(235,235,245,.35); padding: 30px 20px; }
@@ -70,7 +71,7 @@ function card(p, secs, waiting) {
 	const tag = p.coins ? `<span class="tag gold">${p.coins} jeton hediye</span>` : `<span class="tag">Takip ettiğin için teşekkürler${waiting ? ` · ${waiting} kişi sırada` : ''}</span>`;
 	return `<div class="card in" style="--secs:${secs}s"><div class="banner">${p.avatar ? `<i style="background-image:url('${esc(p.avatar)}')"></i>` : ''}</div>${av(p)}<div class="name">${esc(p.name)}</div><div class="user">@${esc(p.id)}</div>${stats}<div class="bio ${p.bio ? '' : 'none'}">${p.bio ? esc(p.bio) : 'Bio yok'}</div>${tag}</div>`;
 }
-const person = (p, sub) => `<div class="p">${av(p)}<b>${esc(p.name)}</b><small>${sub}</small></div>`;
+const person = (p, sub) => `<div class="p">${av(p)}<b>${esc(p.name)}</b><span class="un">@${esc(p.id)}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
 async function tick() {
 	let d; try { d = await (await fetch('/data')).json(); } catch { return; }
 	const c = d.auto && d.auto.card, secs = (d.auto && d.auto.secs) || 3;
@@ -87,7 +88,7 @@ async function tick() {
 		shownBottom = kb;
 		$('gn').textContent = gifts.length || ''; $('fn').textContent = fols.length || '';
 		$('gifts').innerHTML = gifts.length ? gifts.slice(0, 5).map((p) => person(p, `${p.coins} jeton`)).join('') : '<div class="empty">Henüz hediye yok</div>';
-		$('fols').innerHTML = fols.length ? fols.slice(0, 5).map((p) => person(p, '@' + esc(p.id))).join('') : '<div class="empty">Henüz takip eden yok</div>';
+		$('fols').innerHTML = fols.length ? fols.slice(0, 5).map((p) => person(p, '')).join('') : '<div class="empty">Henüz takip eden yok</div>';
 	}
 }
 const stage = $('stage');
