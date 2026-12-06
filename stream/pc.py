@@ -218,7 +218,7 @@ def tiktok_reader(out: queue.Queue):
         return
     try:
         from TikTokLive import TikTokLiveClient
-        from TikTokLive.events import CommentEvent, FollowEvent, GiftEvent, LikeEvent, ShareEvent
+        from TikTokLive.events import CommentEvent, FollowEvent, GiftEvent, JoinEvent, LikeEvent, ShareEvent
     except ImportError:
         log("TikTok yorumları kapalı: pip install TikTokLive")
         return
@@ -232,10 +232,15 @@ def tiktok_reader(out: queue.Queue):
 
             def who(u):
                 name = getattr(u, "nickname", None) or getattr(u, "display_id", None) or "tiktok"
-                try:
-                    avatar = (u.avatar_thumb.url_list or [""])[0]
-                except Exception:
-                    avatar = ""
+                avatar = ""
+                for field in ("avatar_large", "avatar_medium", "avatar_thumb"):  # biggest photo first (thumb is 100px)
+                    try:
+                        urls = [x for x in (getattr(u, field).url_list or []) if x]
+                    except Exception:
+                        urls = []
+                    if urls:
+                        avatar = next((x for x in urls if ".jpeg" in x or ".jpg" in x or ".webp" in x), urls[0])
+                        break
                 return {"name": name, "id": getattr(u, "display_id", "") or "", "avatar": avatar}
 
             def put(kind, ev, **extra):
@@ -274,6 +279,11 @@ def tiktok_reader(out: queue.Queue):
             @client.on(FollowEvent)
             async def on_follow(ev):
                 put("follow", ev)
+
+            @client.on(JoinEvent)
+            async def on_join(ev):  # a viewer entering the LIVE joins the game at once
+                if getattr(ev, "user", None) is not None:
+                    put("join", ev)
 
             @client.on(ShareEvent)
             async def on_share(ev):

@@ -75,7 +75,7 @@ window.ttEvent = (e) => {
 	if (e.type === 'host') return;
 	if (!p.alive) {
 		spawn(p, p.gold ? START_MASS + 80 : START_MASS);
-		feed(name, p.ever ? 'geri döndü! 🔁' : 'arenaya girdi! 🟢'); p.ever = true;
+		feed(name, p.ever ? 'geri döndü! 🔁' : e.type === 'join' ? 'yayına katıldı, hücresi doğdu! 🟢' : 'arenaya girdi! 🟢'); p.ever = true;
 		emit('ag_join', {user: name});
 		balanceBots();
 		camOn(p, 4500);
@@ -263,7 +263,6 @@ function update(dt, now) {
 					c.mergeAt = now + mergeDelay(each * n);
 				}
 				viruses.splice(vi, 1);
-				if (!c.p.bot) { feed(c.p.name, 'dikene girdi, PATLADI! 💥'); emit('ag_pop', {user: c.p.name}); }
 				break;
 			}
 		}

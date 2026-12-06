@@ -93,8 +93,6 @@ def line_for(e):
         a, b = ("robot" if e.get("eaterBot") else spoken_name(e["eater"])), ("robotu" if e.get("eatenBot") else spoken_name(e["eaten"]))
         tail = f" {spoken_name(e['eaten'])}, yorum yaz geri dön!" if not e.get("eatenBot") else ""
         return random.choice([f"{a}, {b} yuttu!", f"Hapır! {a} {b} yedi!", f"{b} gitti! {a} yuttu!"]) + tail
-    if k == "ag_pop":
-        return random.choice([f"{spoken_name(e['user'])} dikene girdi, paramparça oldu!", f"Patladı! {spoken_name(e['user'])} dağıldı!"])
     if k == "ag_king":
         return random.choice([f"Arenanın yeni kralı {spoken_name(e['user'])}!", f"{spoken_name(e['user'])} en büyük hücre oldu!"])
     if k == "ag_win":
