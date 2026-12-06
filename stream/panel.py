@@ -130,7 +130,10 @@ def tiktok():
                 g = getattr(ev, "gift", None)
                 if g is not None and getattr(g, "combo", False) and not getattr(ev, "repeat_end", True):
                     return
-                touch(ev.user, coins=int(getattr(g, "diamond_count", 1) or 1) * int(getattr(ev, "repeat_count", 1) or 1))
+                gp = touch(ev.user, coins=int(getattr(g, "diamond_count", 1) or 1) * int(getattr(ev, "repeat_count", 1) or 1))
+                if gp is not None:  # any gift: looked at right away (again, if already seen)
+                    with lock:
+                        gp["seen"] = False
 
             @c.on(RoomUserSeqEvent)
             async def _v(ev):
@@ -343,7 +346,7 @@ def decide():
 
 ACTIVE_N, ACTIVE_S = 1, 60
 WHEEL_N = 5  # this many followers waiting: spin a wheel instead of first-come-first-served
-GIFT_MIN = 100  # coins: a gift this big goes on screen at once (a rose is 1)
+GIFT_MIN = 1  # coins: any gift goes on screen at once
 
 
 def new_gifter():
