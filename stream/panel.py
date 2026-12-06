@@ -376,8 +376,10 @@ def show(pick, waiting):
             if on_list(screen()):
                 break
         auto["current"] = ""
-        refresh_list()  # back on "Yeni takipçiler": pull it down once so viewers see the list update
-        time.sleep(1.2)
+        auto["shown_n"] = auto.get("shown_n", 0) + 1
+        if auto["shown_n"] % 3 == 0:  # every 3rd profile: pull "Yeni takipçiler" down once
+            refresh_list()
+        time.sleep(0.4)
     else:
         time.sleep(secs)
 
