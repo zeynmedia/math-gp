@@ -44,14 +44,14 @@ function wheel(w) {
 	s.innerHTML = `<small>Çok kişi var · çark dönüyor</small><div class="reel"><div class="track" id="tr">${reel.map(av).join('')}</div></div>`;
 	const tr = document.getElementById('tr'), step = 190, target = 540 - 80 - last * step;
 	tr.style.transform = 'translateX(540px)';
-	requestAnimationFrame(() => requestAnimationFrame(() => { tr.style.transition = 'transform 3.2s cubic-bezier(.1,.7,.15,1)'; tr.style.transform = `translateX(${target}px)`; }));
+	requestAnimationFrame(() => requestAnimationFrame(() => { tr.style.transition = 'transform 1.6s linear'; tr.style.transform = `translateX(${target}px)`; }));
 }
 
 async function tick() {
 	let d; try { d = await (await fetch('/data')).json(); } catch { return; }
 	const a = d.auto || {}, g = d.game || {};
-	if (a.wheel && a.wheel.at !== spun && Date.now() / 1000 - a.wheel.at < 3.6) { spun = a.wheel.at; shown = 'wheel'; return wheel(a.wheel); }
-	if (shown === 'wheel' && Date.now() / 1000 - (a.wheel ? a.wheel.at : 0) < 3.8) return;
+	if (a.wheel && a.wheel.at !== spun && Date.now() / 1000 - a.wheel.at < 2.0) { spun = a.wheel.at; shown = 'wheel'; return wheel(a.wheel); }
+	if (shown === 'wheel' && Date.now() / 1000 - (a.wheel ? a.wheel.at : 0) < 2.2) return;
 	if (a.words) {
 		const k = 'w' + JSON.stringify(g);
 		if (k === shown) return; shown = k;

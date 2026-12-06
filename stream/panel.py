@@ -387,7 +387,7 @@ def auto_loop():
                     auto["card"]["waiting"] = 0
                 continue
             if spin:
-                time.sleep(3.6)  # the wheel spins on screen first
+                time.sleep(2.0)  # the wheel spins on screen first
             auto["current"] = pick["id"]
             auto["card"] = dict(pick, waiting=max(0, len(rich) + len(fol) - 1))
             log("kart:", pick["id"])
