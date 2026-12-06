@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False, "words": False}
+auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False, "words": False, "queue": 0, "wheel": None}
 lock = threading.Lock()
 
 
@@ -341,7 +341,8 @@ def decide():
     log("bildi:", p["id"], game["word"])
 
 
-ACTIVE_N, ACTIVE_S = 1, 60  # follower + a comment + a like within the last minute
+ACTIVE_N, ACTIVE_S = 1, 60
+WHEEL_N = 5  # this many followers waiting: spin a wheel instead of first-come-first-served
 GIFT_MIN = 100  # coins: a gift this big goes on screen at once (a rose is 1)
 
 
@@ -364,17 +365,29 @@ def auto_loop():
                 rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
                 # follow + a comment in the last minute = still watching; someone who followed and left is skipped
                 # (not lost: a new comment puts them back in line)
-                active = time.time() - ACTIVE_S
-                fol = sorted([p for p in un if (p["follow"] or p.get("fstat", 0) >= 1) and p.get("said_at", 0) >= active and p.get("liked_at", 0) >= active],
-                             key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []  # follow + comment + like
+                # follow = looked at; the line keeps only the last 5 minutes; 5+ waiting -> a wheel picks one at random
+                fresh = time.time() - 300
+                fol = sorted([p for p in un if p["follow"] and p.get("followed", p["last"]) >= fresh],
+                             key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
+                auto["queue"] = len(fol)
+                spin = None
+                if not rich and len(fol) >= WHEEL_N:
+                    win = random.choice(fol)
+                    others = [p for p in fol if p is not win]
+                    random.shuffle(others)
+                    spin = {"at": time.time(), "winner": win["id"], "names": [{"id": p["id"], "name": p["name"], "avatar": p.get("avatar", "")} for p in others[:11] + [win]]}
+                    fol = [win]
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
                     pick.pop("winner_at", None)
+                auto["wheel"] = spin if spin else auto.get("wheel")
             if not pick:  # the last card stays on screen until someone new arrives
                 if auto["card"]:
                     auto["card"]["waiting"] = 0
                 continue
+            if spin:
+                time.sleep(3.6)  # the wheel spins on screen first
             auto["current"] = pick["id"]
             auto["card"] = dict(pick, waiting=max(0, len(rich) + len(fol) - 1))
             log("kart:", pick["id"])
@@ -387,6 +400,7 @@ def auto_loop():
                     time.sleep(0.9)
                     if on_list(screen()):
                         break
+                auto["current"] = ""
                 time.sleep(1.0)  # the list stays on screen for a moment
             else:
                 end = time.time() + auto["secs"]
