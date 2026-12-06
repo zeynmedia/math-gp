@@ -16,10 +16,12 @@
 
 	#top { position: absolute; top: 236px; left: 30px; right: 30px; text-align: center; }
 	#top b { display: block; font: 900 54px/1 'Montserrat'; white-space: nowrap; text-shadow: 0 4px 0 rgba(0,0,0,.5); }
+	#top u { color: var(--gold); text-decoration: none; }
+	#top em { display: block; margin-top: 6px; font: 900 30px 'Montserrat'; font-style: normal; color: #3dff3d; }
 	#top span { display: block; margin-top: 8px; font: 800 28px 'Montserrat'; color: var(--gold); white-space: nowrap; }
 
 	/* scoreboard: plain list on the right, leader in red, last winner in gold on top */
-	#board { position: absolute; top: 440px; right: 20px; width: 330px; padding: 12px 14px; background: rgba(0,0,0,.35); z-index: 4; text-align: center; }
+	#board { position: absolute; top: 470px; right: 20px; width: 330px; padding: 12px 14px; background: rgba(0,0,0,.35); z-index: 4; text-align: center; }
 	#board .last { font: 900 26px 'Montserrat'; color: var(--gold); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.b { font: 800 26px/1.45 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.b.top { color: #ff3b3b; }
@@ -31,7 +33,7 @@
 	.cam .av { width: 84px; height: 84px; border: 5px solid var(--gold); font-size: 36px; }
 	.cam b { display: block; font: 900 32px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 330px; }
 	.cam small { display: block; font: 900 24px 'Montserrat'; color: var(--gold); }
-	#timer { position: absolute; top: 340px; left: 0; right: 0; text-align: center; z-index: 4; pointer-events: none; }
+	#timer { position: absolute; top: 392px; left: 0; right: 0; text-align: center; z-index: 4; pointer-events: none; }
 	#timer b { display: inline-block; padding: 2px 14px; background: rgba(255,255,255,.85); color: #1a1aff; font: 900 38px 'Montserrat'; }
 	#timer span { display: block; margin-top: 6px; font: 900 28px 'Montserrat'; color: #3dff3d; text-shadow: 0 2px 0 #000; }
 
@@ -63,19 +65,36 @@
 	#hole .av { width: 110px; height: 110px; border: 6px solid #ffb347; font-size: 48px; }
 	#hole b { display: block; font: 900 52px 'Montserrat'; color: #ffb347; }
 	#hole span { display: block; font: 900 32px 'Montserrat'; }
+	/* bouncing arrow down to TikTok's comment box */
+	#arrow { position: absolute; left: 30px; top: 1330px; z-index: 6; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; animation: hop 0.9s ease-in-out infinite; }
+	#arrow b { background: var(--gold); color: var(--ink); font: 900 40px 'Montserrat'; padding: 10px 24px; border-radius: 18px; box-shadow: 0 6px 0 rgba(0,0,0,.5); white-space: nowrap; }
+	#arrow i { font-style: normal; font-size: 90px; line-height: 1; margin-left: 40px; }
+	@keyframes hop { 50% { transform: translateY(22px); } }
+	/* how to play */
+	#how { position: absolute; top: 560px; left: 50px; right: 50px; display: none; flex-direction: column; gap: 18px; padding: 34px 36px; background: rgba(16,16,22,.94); border: 5px solid var(--gold); border-radius: 34px; z-index: 7; }
+	#how.show { display: flex; animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
+	#how h2 { font: 900 50px 'Montserrat'; color: var(--gold); text-align: center; }
+	#how div { display: flex; align-items: center; gap: 22px; font: 900 40px/1.15 'Montserrat'; }
+	#how div span { flex: none; width: 74px; height: 74px; border-radius: 50%; background: var(--gold); color: var(--ink); display: flex; align-items: center; justify-content: center; font-size: 42px; }
 	#confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
 </style>
 </head>
 <body>
 <div id="stage">
 	<canvas id="cv" width="1080" height="1920"></canvas>
-	<div id="top"><b>YORUM YAZ, HÜCREN BÜYÜSÜN</b><span id="status">💬 yorum · ❤️ beğeni = BÜYÜ &nbsp; ➕ takip +3000 &nbsp; 🌹 = DEV</span></div>
+	<div id="top"><b>BU OYUNU <u>SEN</u> OYNUYORSUN</b><em id="players">👥 izleyiciler oynuyor</em><span id="status">💬 yorum · ❤️ beğeni = BÜYÜ &nbsp; ➕ takip +3000 &nbsp; 🌹 = DEV</span></div>
 	<div id="board"></div>
 	<div id="cam" class="cam"></div>
 	<div id="cam2" class="cam"></div>
 	<div id="timer"></div>
 	<div id="feed"></div>
 	<div id="spot"></div>
+	<div id="arrow"><b>YORUM YAZ, HÜCREN DOĞSUN</b><i>👇</i></div>
+	<div id="how"><h2>NASIL OYNANIR?</h2>
+		<div><span>1</span>Yorum yaz → fotoğraflı hücren arenada doğar</div>
+		<div><span>2</span>Her yorum, beğeni = BÜYÜ (art arda yaz: KOMBO x5)</div>
+		<div><span>3</span>Haritayı kapla → KARA DELİK ol, herkesi yut 🕳️</div>
+	</div>
 	<div id="hole"></div>
 	<div id="win"></div>
 	<canvas id="confetti" width="1080" height="1920"></canvas>

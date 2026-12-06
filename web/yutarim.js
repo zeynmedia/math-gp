@@ -128,6 +128,14 @@ window.ttEvent = (e) => {
 window.chatMessage = (user, text) => window.ttEvent({type: 'comment', name: user, text});
 // on YouTube there are no likes or roses: Super Chat is the big move, a new member counts as a follow
 if (params.get('yt')) $('status').innerHTML = '💬 her yorum = BÜYÜ &nbsp; ⭐ üye +3000 &nbsp; 💲 Super Chat = DEV';
+// make it obvious that viewers play: live player count, and a how-to-play card now and then
+setInterval(() => {
+	const n = [...players.values()].filter((p) => p.alive && p.name !== HOST).length;
+	$('players').textContent = n ? `👥 ŞU AN ${n} İZLEYİCİ OYNUYOR` : '👥 İLK OYNAYAN SEN OL!';
+}, 1000);
+function howTo() { if (phase !== 'play') return; const h = $('how'); h.classList.add('show'); setTimeout(() => h.classList.remove('show'), 6000); }
+setTimeout(howTo, 4000); setInterval(howTo, 35000);
+if (params.get('yt')) { document.querySelector('#arrow b').textContent = 'SOHBETE YAZ, HÜCREN DOĞSUN'; document.querySelector('#how div:nth-of-type(2)').lastChild.textContent = 'Her yorum = BÜYÜ (art arda yaz: KOMBO x5)'; }
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
 // every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
