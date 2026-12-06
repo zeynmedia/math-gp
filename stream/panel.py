@@ -354,9 +354,8 @@ def new_gifter():
 POOL_S = 60  # a follower waits at most a minute for their turn, then drops out: the line never piles up
 
 
-def pool_now():
-    since = time.time() - POOL_S
-    return [p for p in people.values() if not p["seen"] and p["follow"] and p.get("followed", p["last"]) >= since]
+def pool_now():  # everyone who followed and hasn't been looked at, in the order they followed
+    return sorted([p for p in people.values() if not p["seen"] and p["follow"]], key=lambda p: p.get("followed", p["last"]))
 
 
 def show(pick, waiting):
@@ -394,6 +393,8 @@ def auto_loop():
                 spin = None
                 if rich:
                     pick = rich[0]
+                elif pool and not auto.get("wheel_on"):
+                    pick = pool[0]  # first come, first served
                 elif len(pool) == 1:
                     pick = pool[0]
                 elif pool:

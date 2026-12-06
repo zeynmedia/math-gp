@@ -88,8 +88,8 @@ async function tick() {
 	if (k === shown) return; shown = k;
 	s.className = c ? 'won' : '';
 	s.innerHTML = c
-		? `<small>Profiline bakıyoruz${a.queue ? ` · ${a.queue} kişi bekliyor` : ''}</small><div class="now">${av(c)}<div class="t" style="margin:0">${esc(c.name)}</div></div>`
-		: `<small>Profiline bakmamızı ister misin?</small><div class="t">Takip et</div><div class="q">${a.queue > 1 ? `${a.queue} kişi bekliyor · çark seçiyor` : 'takip eden hemen açılıyor'}</div>`;
+		? `<small>Profiline bakıyoruz${a.queue ? ` · sırada ${a.queue} kişi` : ''}</small><div class="now">${av(c)}<div class="t" style="margin:0">${esc(c.name)}</div></div>`
+		: `<small>Profiline bakmamızı ister misin?</small><div class="t">Takip et</div><div class="q">${a.queue > 1 ? `sırada ${a.queue} kişi · takip edene sırayla bakıyoruz` : 'takip eden herkese sırayla bakıyoruz'}</div>`;
 }
 function fit() { s.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 300)})`; }
 addEventListener('resize', fit); fit();
