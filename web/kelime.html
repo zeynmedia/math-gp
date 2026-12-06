@@ -13,6 +13,7 @@
 	small { font-size: 30px; font-weight: 500; color: rgba(235,235,245,.65); text-transform: uppercase; letter-spacing: .04em; }
 	.l { margin-top: 8px; font-size: 92px; font-weight: 700; letter-spacing: .14em; line-height: 1; }
 	.m { margin-top: 12px; font-size: 44px; font-weight: 600; letter-spacing: .12em; color: #30d158; }
+	#s.warn { background: #ff9f0a; color: #000; } #s.warn small, #s.warn .m { color: rgba(0,0,0,.7); }
 	#s.won { background: #30d158; color: #000; } #s.won small, #s.won .m { color: rgba(0,0,0,.7); }
 </style>
 </head>
@@ -27,9 +28,12 @@ async function tick() {
 	if (k === shown) return; shown = k;
 	const s = document.getElementById('s');
 	s.classList.toggle('won', !!g.solved_at);
-	s.innerHTML = g.solved_at && g.last
+	s.classList.toggle('warn', !!g.warn);
+	s.innerHTML = g.warn
+		? `<small>${esc(g.warn)} doğru bildi ama takip etmiyor</small><div class="l" style="letter-spacing:0;font-size:76px">Takip et, tekrar yaz</div><div class="m">${esc(g.mask)}</div>`
+		: g.solved_at && g.last
 		? `<small>Bildi · profiline bakıyoruz</small><div class="l">${esc(g.last.name)}</div><div class="m">${esc(g.mask)}</div>`
-		: `<small>İlk bilenin profiline bakıyoruz · ipucu: ${esc(g.hint)}</small><div class="l">${esc(g.letters)}</div><div class="m">${esc(g.mask)}</div>`;
+		: `<small>Takip et, ilk bilenin profiline bakıyoruz · ipucu: ${esc(g.hint)}</small><div class="l">${esc(g.letters)}</div><div class="m">${esc(g.mask)}</div>`;
 }
 function fit() { document.getElementById('s').style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1080, innerHeight / 300)})`; }
 addEventListener('resize', fit); fit();

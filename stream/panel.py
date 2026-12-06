@@ -71,6 +71,7 @@ def touch(u, **kw):
             p["bio"] = bio[:160]
         fi = getattr(u, "follow_info", None)
         if fi is not None:
+            p["fstat"] = max(p.get("fstat", 0), int(getattr(fi, "follow_status", 0) or 0))  # >=1: follows the host (not always sent)
             for k_src, k_dst in (("follower_count", "followers"), ("following_count", "following")):
                 v = int(getattr(fi, k_src, 0) or 0)
                 if v:
@@ -291,6 +292,10 @@ def guess(p, text):
             return
         if fold(text) != fold(game["word"]):
             return
+        if not (p.get("follow") or p.get("fstat", 0) >= 1):  # must follow the host; the chance is not used up
+            game["warn"] = {"name": p["name"], "at": time.time()}
+            log("bildi ama takip etmiyor:", p["id"])
+            return
         game["winners"].append(p["id"])
         game["solved_at"] = time.time()
         game["last"] = {"id": p["id"], "name": p["name"], "avatar": p.get("avatar", ""), "word": game["word"]}
@@ -374,6 +379,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/data":
             with lock:
                 g = {k: game[k] for k in ("hint", "letters", "last", "solved_at")}
+                w = game.get("warn")
+                g["warn"] = w["name"] if w and time.time() - w["at"] < 6 and not game["solved_at"] else ""
                 g["mask"] = " ".join(" " if c == " " else tr_up(c) if i in game["open"] or game["solved_at"] else "_" for i, c in enumerate(game["word"]))
                 g["winners"] = len(game["winners"])
                 return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values()), "auto": auto, "game": g}, ensure_ascii=False), "application/json")
