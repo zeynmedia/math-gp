@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>PROFİL PANELİ</title>
+<style>
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	body { background: #111118; color: #fff; font: 600 16px system-ui, sans-serif; padding: 12px; }
+	header { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
+	header h1 { font-size: 22px; }
+	header .v { background: #ffc400; color: #111; padding: 4px 12px; border-radius: 20px; font-weight: 900; }
+	header button, header label { background: #2a2a38; color: #fff; border: 0; padding: 8px 14px; border-radius: 10px; font: inherit; cursor: pointer; }
+	header button.big { background: #3dff3d; color: #111; font-weight: 900; font-size: 18px; }
+	#msg { color: #3dff3d; }
+	.cols { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
+	.col h2 { font-size: 17px; margin: 0 0 8px 4px; color: #ffc400; }
+	.r { display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 7px; margin-bottom: 6px; background: #22222e; border-radius: 40px; cursor: pointer; user-select: none; }
+	.r:hover { background: #34344a; }
+	.r.seen { opacity: .35; }
+	.r img, .r .a { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; background: #444; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 900; }
+	.r .n { flex: 1; min-width: 0; }
+	.r .n b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.r .n small { display: block; color: #9a9ab0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.r .c { font-weight: 900; color: #ffc400; white-space: nowrap; }
+	.r.ok { outline: 3px solid #ffc400; }
+	.r .x { color: #777; padding: 0 6px; }
+</style>
+</head>
+<body>
+<header>
+	<h1>📱 PROFİL PANELİ</h1>
+	<span class="v" id="v">👥 ?</span>
+	<button class="big" id="next">▶ SIRADAKİ (Boşluk)</button>
+	<label><input type="checkbox" id="hide" checked> bakılanları gizle</label>
+	<span id="msg"></span>
+</header>
+<div class="cols">
+	<div class="col"><h2>➕ TAKİP EDENLER (en yeni üstte)</h2><div id="f"></div></div>
+	<div class="col"><h2>🎁 HEDİYE ATANLAR</h2><div id="g"></div></div>
+	<div class="col"><h2>💬 YORUM YAZANLAR</h2><div id="c"></div></div>
+</div>
+<script>
+const TL_PER_VIEWER = 0.5, TL_PER_COIN = 0.6, FLOOR = 60;
+let data = { viewers: 0, people: [] };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const minCoins = () => Math.max(FLOOR, Math.ceil(data.viewers * TL_PER_VIEWER / TL_PER_COIN / 10) * 10);
+function row(p, extra) {
+	const img = p.avatar ? `<img src="${esc(p.avatar)}" referrerpolicy="no-referrer">` : `<span class="a">${esc((p.name || '?')[0])}</span>`;
+	return `<div class="r ${p.seen ? 'seen' : ''} ${p.coins >= minCoins() ? 'ok' : ''}" data-u="${esc(p.id)}">${img}<span class="n"><b>${esc(p.name)}</b><small>@${esc(p.id)}${p.said ? ' · ' + esc(p.said) : ''}</small></span><span class="c">${extra}</span>${p.seen ? '<span class="x" data-un="1" title="geri al">↺</span>' : ''}</div>`;
+}
+function queue() {
+	const hide = document.getElementById('hide').checked;
+	return data.people.filter((p) => !(hide && p.seen));
+}
+function render() {
+	const m = minCoins(), list = queue();
+	document.getElementById('v').textContent = `👥 ${data.viewers || '?'} izleyici · min ${m} jeton`;
+	document.getElementById('g').innerHTML = list.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins).map((p) => row(p, `🎁 ${p.coins}`)).join('');
+	document.getElementById('c').innerHTML = list.filter((p) => p.comments > 0).sort((a, b) => b.last - a.last).slice(0, 40).map((p) => row(p, `💬 ${p.comments}`)).join('');
+	document.getElementById('f').innerHTML = list.filter((p) => p.follow).sort((a, b) => b.last - a.last).slice(0, 200).map((p) => row(p, '➕')).join('');
+}
+async function load() { try { data = await (await fetch('/data')).json(); render(); } catch {} }
+async function openP(u) {
+	const r = await fetch('/open?u=' + encodeURIComponent(u), { method: 'POST' });
+	document.getElementById('msg').textContent = r.ok ? `✅ telefonda açıldı: @${u}` : `❌ açılamadı: @${u}`;
+	load();
+}
+function next() {
+	const unseen = data.people.filter((p) => !p.seen);
+	const pick = unseen.filter((p) => p.follow).sort((a, b) => b.last - a.last)[0] || unseen.filter((p) => p.coins > 0).sort((a, b) => b.coins - a.coins)[0] || unseen.filter((p) => p.comments > 0).sort((a, b) => b.last - a.last)[0];
+	if (pick) openP(pick.id); else document.getElementById('msg').textContent = 'sırada kimse yok';
+}
+document.body.addEventListener('click', (e) => {
+	const r = e.target.closest('.r'); if (!r) return;
+	if (e.target.dataset.un) fetch('/unseen?u=' + encodeURIComponent(r.dataset.u), { method: 'POST' }).then(load);
+	else openP(r.dataset.u);
+});
+document.getElementById('next').onclick = next;
+document.getElementById('hide').onchange = render;
+addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); next(); } });
+setInterval(load, 1000); load();
+</script>
+</body>
+</html>
