@@ -32,7 +32,7 @@ const BOT_NAMES = ['Kırmızı', 'Mavi', 'Yeşil', 'Turuncu', 'Mor', 'Turkuaz', 
 const players = new Map();
 let pellets = [], viruses = [], blobs = [];   // blobs: ejected mass
 let lastWinnerLine = '';
-let round = 1, roundEnds = Date.now() + ROUND_S * 1000, phase = 'play', lastWinner = null, leaderName = null;
+let round = 1, roundEnds = Date.now() + ROUND_S * 1000, phase = 'lobby', lastWinner = null, leaderName = null;
 
 function colorOf(name) { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
 const newPellet = () => ({x: rand(10, WORLD - 10), y: rand(10, WORLD - 10), c: COLORS[Math.floor(Math.random() * COLORS.length)], r: rand(5, 8)});
@@ -90,10 +90,12 @@ function setupArena() {
 
 // ---------------------------------------------------------------- viewers
 window.ttEvent = (e) => {
-	if (phase !== 'play') return;
 	const name = String(e.id || '').replace(/^@/, '') === HOST || e.type === 'host' ? HOST : String(e.name || e.id || 'izleyici');
 	const p = player(name); setAvatar(p, e.avatar);
 	if (e.type === 'host') return;
+	if (name !== HOST) { p.lastSeen = Date.now(); if (e.type === 'comment' && e.text) p.said = String(e.text).trim().slice(0, 18); }
+	if (phase === 'lobby') { if (name !== HOST && e.type !== 'join') lobbyJoin(p); return; }
+	if (phase !== 'play') return;
 	if (!p.alive) {
 		spawn(p, p.gold ? START_MASS + 80 : START_MASS);
 		feed(name, p.ever ? 'geri döndü! 🔁' : e.type === 'join' ? 'yayına katıldı, hücresi doğdu! 🟢' : 'arenaya girdi! 🟢'); p.ever = true;
@@ -135,7 +137,8 @@ setInterval(() => {
 }, 1000);
 function howTo() { if (phase !== 'play') return; const h = $('how'); h.classList.add('show'); setTimeout(() => h.classList.remove('show'), 6000); }
 setTimeout(howTo, 4000); setInterval(howTo, 35000);
-if (params.get('yt')) { document.querySelector('#arrow b').textContent = 'SOHBETE YAZ, HÜCREN DOĞSUN'; document.querySelector('#how div:nth-of-type(2)').lastChild.textContent = 'Her yorum = BÜYÜ (art arda yaz: KOMBO x5)'; }
+setTimeout(renderLobby, 0);
+if (params.get('yt')) { document.querySelector('#how div:nth-of-type(2)').lastChild.textContent = 'Her yorum = BÜYÜ (art arda yaz: KOMBO x5)'; }
 window.loadBoard = () => {}; window.exportBoard = () => null;
 
 // every comment or like puts the camera on that viewer for a moment (spam = screen time), without flickering
@@ -520,6 +523,69 @@ function checkHole(now) {
 	if (m >= HOLE_MASS) startHole(top);
 }
 
+// ---------------------------------------------------------------- lobby
+// The game waits for NEED viewers who comment (or like): their photos fill the slots, then 3-2-1 and it starts.
+// A slot empties after 2 quiet minutes; a game where no viewer has done anything for 2.5 minutes goes back here.
+const NEED = Number(params.get('need') || 4), IDLE_MS = 120000, GAME_IDLE_MS = 150000;
+const lobby = new Set();
+let lastLobby = '';
+function lobbyJoin(p) {
+	if (!lobby.has(p)) { lobby.add(p); p.joinPop = Date.now(); feed(p.name, 'oyuna katıldı! 🟢'); emit('ag_join', {user: p.name}); }
+	renderLobby();
+	if (lobby.size >= NEED && phase === 'lobby') countdown();
+}
+function renderLobby() {
+	const box = $('lobby');
+	box.classList.toggle('show', phase === 'lobby' || phase === 'count');
+	if (phase !== 'lobby') return;
+	const list = [...lobby];
+	const slots = Array.from({length: Math.max(NEED, list.length)}, (_, i) => list[i]);
+	const html = `<h2>OYUN <b>${NEED} KİŞİ</b> OLUNCA BAŞLIYOR</h2><div class="cnt">${list.length} / ${NEED}</div>
+		<div class="slots">${slots.map((p) => p ? `<div class="s on">${avHtml(p.name)}<b>${esc(p.name.slice(0, 11))}</b>${p.said ? `<small>“${esc(p.said)}”</small>` : ''}</div>`
+			: `<div class="s"><span class="av q">?</span><b>BOŞ</b></div>`).join('')}</div>
+		<p>💬 NE YAZARSAN YAZ ya da ❤️ BEĞEN → KOLTUĞUNU AL</p>`;
+	if (html !== lastLobby) { box.innerHTML = html; lastLobby = html; }
+}
+function countdown() {
+	phase = 'count';
+	const box = $('lobby');
+	let n = 3;
+	const tick = () => {
+		box.innerHTML = `<h2>${lobby.size} OYUNCU HAZIR!</h2><div class="big">${n || 'BAŞLA!'}</div>`; lastLobby = '';
+		if (n-- > 0) return setTimeout(tick, 900);
+		setTimeout(() => {
+			box.classList.remove('show');
+			setupArena();
+			phase = 'play'; leaderName = null; roundEnds = Date.now() + ROUND_S * 1000;
+			for (const q of lobby) spawn(q, q.gold ? START_MASS + 80 : START_MASS);
+			lobby.clear();
+			balanceBots();
+			emit('ag_round', {n: round});
+		}, 700);
+	};
+	tick();
+}
+function toLobby() {
+	phase = 'lobby'; lastLobby = '';
+	const now = Date.now();
+	for (const p of players.values()) {
+		if (p.name === HOST) continue;
+		p.alive = false; p.cells = []; p.swallowed = false;
+		if (now - (p.lastSeen || 0) < IDLE_MS) lobby.add(p);   // last game's active players keep their seat
+	}
+	setupArena(); balanceBots();
+	renderLobby();
+	if (lobby.size >= NEED) countdown();
+}
+setInterval(() => {
+	const now = Date.now();
+	if (phase === 'lobby') { for (const p of lobby) if (now - (p.lastSeen || 0) > IDLE_MS) lobby.delete(p); renderLobby(); }
+	if (phase === 'play') {
+		const active = [...players.values()].some((p) => p.alive && p.name !== HOST && now - (p.lastSeen || 0) < GAME_IDLE_MS);
+		if (!active) { feed(HOST, 'oyuncular gitti, yeni oyun bekleniyor'); toLobby(); }
+	}
+}, 1000);
+
 // ---------------------------------------------------------------- rounds
 function endRound() {
 	phase = 'result';
@@ -536,11 +602,8 @@ function endRound() {
 	}
 	setTimeout(() => {
 		w.classList.remove('show');
-		round++; roundEnds = Date.now() + ROUND_S * 1000; phase = 'play'; leaderName = null;
-		setupArena();
-		for (const p of players.values()) if (p.alive || p.swallowed) { p.swallowed = false; spawn(p, START_MASS); }
-		balanceBots();
-		emit('ag_round', {n: round});
+		round++; leaderName = null;
+		toLobby();
 	}, RESULT_S * 1000);
 }
 
@@ -637,7 +700,7 @@ setInterval(() => { window.fps = frames / 5; frames = 0; }, 5000);
 function frame(now) {
 	requestAnimationFrame(frame); frames++;
 	const dt = Math.min(0.05, (now - last) / 1000); last = now;
-	if (phase === 'play') update(dt, Date.now());
+	if (phase === 'play' || phase === 'lobby' || phase === 'count') update(dt, Date.now());
 	else if (phase === 'hole' && hole) holeStep(dt);
 	updateCam(dt, Date.now());
 	draw(now);

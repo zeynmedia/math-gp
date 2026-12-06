@@ -76,6 +76,20 @@
 	#how h2 { font: 900 50px 'Montserrat'; color: var(--gold); text-align: center; }
 	#how div { display: flex; align-items: center; gap: 22px; font: 900 40px/1.15 'Montserrat'; }
 	#how div span { flex: none; width: 74px; height: 74px; border-radius: 50%; background: var(--gold); color: var(--ink); display: flex; align-items: center; justify-content: center; font-size: 42px; }
+	/* lobby: waiting for NEED players */
+	#lobby { position: absolute; top: 470px; left: 40px; right: 40px; display: none; flex-direction: column; align-items: center; gap: 18px; padding: 34px 20px; background: rgba(12,12,20,.95); border: 6px solid var(--gold); border-radius: 40px; z-index: 7; text-align: center; }
+	#lobby.show { display: flex; }
+	#lobby h2 { font: 900 50px/1.1 'Montserrat'; } #lobby h2 b { color: var(--gold); }
+	#lobby .cnt { font: 900 130px/1 'Montserrat'; color: #3dff3d; }
+	#lobby .big { font: 900 260px/1 'Montserrat'; color: var(--gold); animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
+	#lobby .slots { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; }
+	#lobby .s { width: 215px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+	#lobby .s .av { width: 180px; height: 180px; border: 8px solid #444; font-size: 80px; }
+	#lobby .s.on .av { border-color: var(--gold); animation: bump .5s cubic-bezier(.2,1.6,.4,1); }
+	#lobby .s .q { background: #22222c; color: #666; border-style: dashed; }
+	#lobby .s b { font: 900 30px 'Montserrat'; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 215px; }
+	#lobby .s small { font: 800 24px 'Montserrat'; color: #b9b9c6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 215px; }
+	#lobby p { font: 900 40px 'Montserrat'; color: var(--gold); }
 	#confetti { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
 </style>
 </head>
@@ -89,7 +103,7 @@
 	<div id="timer"></div>
 	<div id="feed"></div>
 	<div id="spot"></div>
-	<div id="arrow"><b>YORUM YAZ, HÜCREN DOĞSUN</b><i>👇</i></div>
+	<div id="lobby"></div>
 	<div id="how"><h2>NASIL OYNANIR?</h2>
 		<div><span>1</span>Yorum yaz → fotoğraflı hücren arenada doğar</div>
 		<div><span>2</span>Her yorum, beğeni = BÜYÜ (art arda yaz: KOMBO x5)</div>
