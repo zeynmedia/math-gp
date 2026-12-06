@@ -129,7 +129,7 @@ def review(secs):
     except Exception:
         pass
     x = W // 2
-    steps = [(0.35 * secs, None), (0, (0.75, 0.35)), (0.3 * secs, None), (0, (0.75, 0.40)), (0.2 * secs, None), (0, (0.30, 0.85)), (0.15 * secs, None)]
+    steps = [(0.4 * secs, None), (0, (0.75, 0.35)), (0.6 * secs, None)]  # one scroll down to the videos
     for wait, swipe in steps:
         if not auto["on"]:
             return
