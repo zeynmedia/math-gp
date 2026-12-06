@@ -98,6 +98,26 @@ def adb(*args):
         subprocess.run([str(ADB), "shell", *args], capture_output=True, timeout=10)
 
 
+def review(secs):
+    """Look at the profile like a person: top for a moment, scroll down through the videos, back up."""
+    W, H = 1080, 2316
+    try:
+        out = subprocess.run([str(ADB), "shell", "wm", "size"], capture_output=True, text=True, timeout=5).stdout
+        W, H = map(int, out.strip().split()[-1].split("x"))
+    except Exception:
+        pass
+    x = W // 2
+    steps = [(0.35 * secs, None), (0, (0.75, 0.35)), (0.3 * secs, None), (0, (0.75, 0.40)), (0.2 * secs, None), (0, (0.30, 0.85)), (0.15 * secs, None)]
+    for wait, swipe in steps:
+        if not auto["on"]:
+            return
+        if swipe:
+            adb("input", "swipe", str(x), str(int(H * swipe[0])), str(x), str(int(H * swipe[1])), "450")
+        end = time.time() + wait
+        while time.time() < end and auto["on"]:
+            time.sleep(0.1)
+
+
 def auto_loop():
     """Auto mode: newest follower (or a gifter over the limit) -> profile for N seconds -> back -> next.
     Idle: the streamer's own profile stays on the phone."""
@@ -124,9 +144,7 @@ def auto_loop():
         idle_shown = False
         auto["current"] = pick["id"]
         open_profile(pick["id"])
-        end = time.time() + auto["secs"]
-        while time.time() < end and auto["on"]:
-            time.sleep(0.2)
+        review(auto["secs"])
         adb("input", "keyevent", "4")  # back
         time.sleep(0.8)
 
