@@ -288,12 +288,15 @@ def game_loop():
 
 def guess(p, text):
     with lock:
-        if game["solved_at"] or not game["word"] or p["id"] in game["winners"]:
+        if game["solved_at"] or not game["word"]:
             return
         if fold(text) != fold(game["word"]):
             return
+        if p["id"] in game["winners"] or p.get("won"):  # one win per person
+            game["warn"] = {"name": p["name"], "at": time.time(), "kind": "used"}
+            return
         if not (p.get("follow") or p.get("fstat", 0) >= 1):  # must follow the host; the chance is not used up
-            game["warn"] = {"name": p["name"], "at": time.time()}
+            game["warn"] = {"name": p["name"], "at": time.time(), "kind": "follow"}
             log("bildi ama takip etmiyor:", p["id"])
             return
         game["winners"].append(p["id"])
@@ -381,6 +384,7 @@ class H(BaseHTTPRequestHandler):
                 g = {k: game[k] for k in ("hint", "letters", "last", "solved_at")}
                 w = game.get("warn")
                 g["warn"] = w["name"] if w and time.time() - w["at"] < 6 and not game["solved_at"] else ""
+                g["warnkind"] = (w or {}).get("kind", "")
                 g["mask"] = " ".join(" " if c == " " else tr_up(c) if i in game["open"] or game["solved_at"] else "_" for i, c in enumerate(game["word"]))
                 g["winners"] = len(game["winners"])
                 return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values()), "auto": auto, "game": g}, ensure_ascii=False), "application/json")

@@ -30,7 +30,9 @@ async function tick() {
 	s.classList.toggle('won', !!g.solved_at);
 	s.classList.toggle('warn', !!g.warn);
 	s.innerHTML = g.warn
-		? `<small>${esc(g.warn)} doğru bildi ama takip etmiyor</small><div class="l" style="letter-spacing:0;font-size:76px">Takip et, tekrar yaz</div><div class="m">${esc(g.mask)}</div>`
+		? (g.warnkind === 'used'
+			? `<small>${esc(g.warn)} doğru bildi ama hakkını kullandı</small><div class="l" style="letter-spacing:0;font-size:76px">Herkesin 1 hakkı var</div><div class="m">${esc(g.mask)}</div>`
+			: `<small>${esc(g.warn)} doğru bildi ama takip etmiyor</small><div class="l" style="letter-spacing:0;font-size:76px">Takip et, tekrar yaz</div><div class="m">${esc(g.mask)}</div>`)
 		: g.solved_at && g.last
 		? `<small>Bildi · profiline bakıyoruz</small><div class="l">${esc(g.last.name)}</div><div class="m">${esc(g.mask)}</div>`
 		: `<small>Takip et, ilk bilenin profiline bakıyoruz · ipucu: ${esc(g.hint)}</small><div class="l">${esc(g.letters)}</div><div class="m">${esc(g.mask)}</div>`;
