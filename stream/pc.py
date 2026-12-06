@@ -224,6 +224,7 @@ def tiktok_reader(out: queue.Queue):
         return
     import asyncio
 
+    last_event = [time.time()]
     while True:
         try:
             asyncio.set_event_loop(asyncio.new_event_loop())
@@ -238,6 +239,7 @@ def tiktok_reader(out: queue.Queue):
                 return {"name": name, "id": getattr(u, "display_id", "") or "", "avatar": avatar}
 
             def put(kind, ev, **extra):
+                last_event[0] = time.time()
                 e = {"type": kind, **who(ev.user), **extra}
                 out.put(("__tt__", e, None))
                 try:  # stream/tiktok.log: proof that TikTok events arrive (gitignored)
@@ -285,10 +287,26 @@ def tiktok_reader(out: queue.Queue):
                 put("gift", ev, gift=getattr(gift, "name", ""), diamonds=int(getattr(gift, "diamond_count", 1) or 1) * int(getattr(ev, "repeat_count", 1) or 1))
 
             log("TikTok yorumlarına bağlanılıyor:", user)
-            client.run(fetch_live_check=False)  # its live check reports live rooms as offline
+
+            async def watched():
+                # a connection made before the stream started stays on the old room and goes silent:
+                # after 3 quiet minutes, drop it and reconnect (the new room is picked up then)
+                task = await client.start(fetch_live_check=False)  # its live check reports live rooms as offline
+                while not task.done():
+                    await asyncio.sleep(10)
+                    if time.time() - last_event[0] > 180:
+                        log("TikTok 3 dakikadır sessiz, yeniden bağlanıyorum")
+                        try:
+                            await client.disconnect()
+                        except Exception:
+                            pass
+                        break
+
+            last_event[0] = time.time()
+            asyncio.get_event_loop().run_until_complete(watched())
         except Exception as e:  # not live yet, sign server busy, network
             log("TikTok sohbet bekleniyor:", type(e).__name__, str(e)[:80])
-        time.sleep(30)
+        time.sleep(8)
 
 
 def tiktok_url():
