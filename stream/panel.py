@@ -235,6 +235,12 @@ WORDS = [("kalem", "okul"), ("bulut", "gökyüzü"), ("kedi", "hayvan"), ("elma"
          ("ekmek", "fırın"), ("muz", "meyve"), ("tavşan", "hayvan"), ("piyano", "müzik"), ("çanta", "okul"), ("lamba", "ışık"),
          ("kar", "kış"), ("orman", "ağaç"), ("mantı", "yemek"), ("baklava", "tatlı"), ("aslan", "hayvan"), ("gözlük", "göz"),
          ("televizyon", "ev"), ("kumsal", "deniz"), ("yumurta", "kahvaltı"), ("portakal", "meyve"), ("kelebek", "böcek"), ("roket", "uzay")]
+try:  # stream/kelimeler.txt: "kelime;ipucu" per line, overrides the built-in list
+    _w = [tuple(x.strip().split(";", 1)) for x in (HERE / "kelimeler.txt").read_text(encoding="utf-8").splitlines() if ";" in x and not x.startswith("#")]
+    if len(_w) > 20:
+        WORDS = [(w.strip().lower(), h.strip()) for w, h in _w]
+except OSError:
+    pass
 game = {"word": "", "hint": "", "letters": "", "open": [], "since": 0, "winners": [], "last": None, "solved_at": 0}
 
 
@@ -252,9 +258,14 @@ def tr_up(t):
 
 
 def new_word():
-    w, h = random.choice([x for x in WORDS if x[0] != game["word"]])
-    letters = list(w)
-    while "".join(letters) == w and len(set(w)) > 1:
+    used = game.setdefault("used", [])
+    fresh = [x for x in WORDS if x[0] not in used] or [x for x in WORDS if x[0] != game["word"]]
+    if len(fresh) == len(WORDS):
+        used.clear()
+    w, h = random.choice(fresh)
+    used.append(w)
+    letters = list(w.replace(" ", ""))
+    while "".join(letters) == w.replace(" ", "") and len(set(w)) > 1:
         random.shuffle(letters)
     game.update(word=w, hint=h, letters=tr_up("".join(letters)), open=[], since=time.time())
     log("yeni kelime:", w)
@@ -270,7 +281,7 @@ def game_loop():
                 game["solved_at"] = 0
                 new_word()
             elif not game["solved_at"] and len(game["open"]) < len(game["word"]) - 1 and time.time() - game["since"] > 15 * (len(game["open"]) + 1):
-                closed = [i for i in range(len(game["word"])) if i not in game["open"]]
+                closed = [i for i in range(len(game["word"])) if i not in game["open"] and game["word"][i] != " "]
                 game["open"].append(random.choice(closed))
 
 
@@ -363,7 +374,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/data":
             with lock:
                 g = {k: game[k] for k in ("hint", "letters", "last", "solved_at")}
-                g["mask"] = " ".join(tr_up(c) if i in game["open"] or game["solved_at"] else "_" for i, c in enumerate(game["word"]))
+                g["mask"] = " ".join(" " if c == " " else tr_up(c) if i in game["open"] or game["solved_at"] else "_" for i, c in enumerate(game["word"]))
                 g["winners"] = len(game["winners"])
                 return self.send(200, json.dumps({"viewers": viewers[0], "people": list(people.values()), "auto": auto, "game": g}, ensure_ascii=False), "application/json")
         self.send(404, "", "text/plain")
