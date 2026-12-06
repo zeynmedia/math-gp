@@ -18,7 +18,7 @@ NAME_OK = re.compile(r"^[A-Za-z0-9._]{1,40}$")
 
 people = {}  # id -> {id, name, avatar, coins, comments, last, said, follow, seen}
 viewers = [0]
-auto = {"on": True, "secs": 3, "current": "", "note": "", "card": None, "phone": True, "followers": False, "refresh": True, "scroll": False}
+auto = {"on": True, "secs": 2, "current": "", "note": "", "card": None, "phone": True, "followers": True, "refresh": True, "scroll": False}
 lock = threading.Lock()
 
 
@@ -354,7 +354,11 @@ def auto_loop():
             with lock:
                 un = [p for p in people.values() if not p["seen"]]
                 rich = [p for p in un if p.get("winner_at")] + sorted([p for p in un if p["coins"] >= GIFT_MIN and not p.get("winner_at")], key=lambda p: -p["coins"])
-                fol = sorted([p for p in un if p["follow"]], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []  # off: only word winners (and 100+ gifts)
+                fresh = time.time() - 300  # a queue that only holds the last 5 minutes never gets long
+                for p in un:
+                    if p["follow"] and p.get("followed", p["last"]) < fresh and not p.get("winner_at") and p["coins"] < GIFT_MIN:
+                        p["seen"] = True
+                fol = sorted([p for p in un if p["follow"] and not p["seen"]], key=lambda p: p.get("followed", p["last"])) if auto.get("followers") else []
                 pick = (rich or fol or [None])[0]
                 if pick:
                     pick["seen"] = True
