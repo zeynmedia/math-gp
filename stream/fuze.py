@@ -238,6 +238,12 @@ def end_helper(k):
 
 # ---- launching ----------------------------------------------------------------------------------------------------
 
+def buffs(p):
+    """The streamer's permanent speed and jump (given again on every join)."""
+    F(f"effect give {p} minecraft:speed infinite 2 true")
+    F(f"effect give {p} minecraft:jump_boost infinite 1 true")
+
+
 def kit(p):
     for item, n in (("ballistix:missiletier1", 8), ("ballistix:missiletier2", 4), ("ballistix:missiletier3", 2),
                     ("ballistix:condensive", 8), ("ballistix:thermobaric", 4), ("ballistix:nuclear", 1),
@@ -715,6 +721,7 @@ def worker():
                     if not st.get("built"):
                         build()
                     F("bossbar set evora:us players @a")
+                    buffs(p)
                     if not st["kitted"].get(p):
                         kit(p)
                         st["kitted"][p] = True
