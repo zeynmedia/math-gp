@@ -96,7 +96,7 @@ def touch(u, **kw):
 
 def tiktok():
     from TikTokLive import TikTokLiveClient
-    from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent, LikeEvent, RoomUserSeqEvent
+    from TikTokLive.events import CommentEvent, ConnectEvent, FollowEvent, GiftEvent, LikeEvent, RoomUserSeqEvent, ShareEvent
     while True:
         try:
             asyncio.set_event_loop(asyncio.new_event_loop())
@@ -150,6 +150,10 @@ def tiktok():
                     with lock:
                         gp["seen"] = False
                     pets.event("gift", gp, coins=int(getattr(g, "diamond_count", 1) or 1) * int(getattr(ev, "repeat_count", 1) or 1))
+
+            @c.on(ShareEvent)
+            async def _sh(ev):
+                pets.event("share", touch(ev.user, shared_at=time.time()))
 
             @c.on(RoomUserSeqEvent)
             async def _v(ev):

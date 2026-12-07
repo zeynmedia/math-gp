@@ -1,7 +1,13 @@
 """Viewer pets on the Minecraft farm (minecraft/ server, built by mc_build.py).
 
-Every viewer who writes a comment gets a pet with their profile picture and name floating above it.
-Comments, likes and gifts make it grow; a big gift makes it a giant and moves it to the giants' stage.
+Every viewer who writes a comment gets a pet with their profile picture, name and level floating above it.
+
+The game, in one line: everything a viewer does gives XP, XP gives levels, levels make the pet bigger.
+  like 2 XP each (likes are the main fuel) | comment 10 XP (once per 3 s) | share 100 | follow 200 | gift 200 per coin
+  level = floor(sqrt(XP / 10)) + 1        size = 0.6 + 0.12 per level, up to 6x
+  Yavru 1-4 | Genç 5-9 | Yetişkin 10-14 | DEV 15-24 (moves to the stage on the lake) | EFSANE 25+ (always glows)
+  e.g. ~1000 likes or 10 roses -> DEV;  ~2900 likes or one 29-coin gift -> EFSANE
+Every 5 minutes a round ends: the sidebar shows the round's XP, the top one wins a profile look on the tablet.
 The panel feeds events in with event(); a worker thread talks to the server over RCON, so TikTok events never wait.
 State lives in stream/pets.json; the animals themselves stay in the world between streams.
 """
@@ -27,7 +33,9 @@ NAMES = {"wolf": "köpeği", "fox": "tilkisi", "cat": "kedisi", "rabbit": "tavş
          "llama": "laması", "goat": "keçisi"}
 PENS = {"nw": (314, -30, 330, -18), "ne": (338, -30, 354, -18), "sw": (314, -10, 330, 2), "se": (338, -10, 354, 2)}
 STAGE = (301, 21, 321, 35)
-START, MAX, GIANT = 0.6, 5.0, 2.5
+XP = {"like": 2, "comment": 10, "share": 100, "follow": 200, "coin": 200}
+STAGES = [(25, "EFSANE", "light_purple"), (15, "DEV", "gold"), (10, "Yetişkin", "aqua"), (5, "Genç", "green"), (1, "Yavru", "white")]
+GIANT_LV, LEGEND_LV = 15, 25
 MAX_AWAKE = 60          # more than this many pets on the farm: the quietest go to sleep in the barn
 SLEEP_AFTER = 15 * 60   # ...if they've been quiet this long
 ROUND_S = 5 * 60        # every round the biggest pet of the round wins a profile look
@@ -91,9 +99,24 @@ def avatar_rows(url):
     return rows
 
 
-def name_part(pet, p_follow):
-    color = "gold" if pet.get("coins") else ("white" if p_follow else "gray")
-    return f'{{text:{s(pet["name"][:18])},color:"{color}",bold:true}}'
+def level(xp):
+    return int((max(0, xp) / 10) ** 0.5) + 1
+
+
+def size_of(lv):
+    return round(min(6.0, 0.6 + 0.12 * (lv - 1)), 2)
+
+
+def stage(lv):
+    return next((name, color) for need, name, color in STAGES if lv >= need)
+
+
+def name_part(pet, p_follow=True):
+    lv = level(pet.get("xp", 0))
+    st, color = stage(lv)
+    nc = "gold" if pet.get("coins") else ("white" if p_follow else "gray")
+    return (f'{{text:"",extra:[{{text:{s(pet["name"][:18])},color:"{nc}",bold:true}},'
+            f'{{text:" Lv {lv} ",color:"yellow",bold:true}},{{text:{s(st)},color:"{color}",bold:true}}]}}')
 
 
 def av_scale(pet):
@@ -146,12 +169,12 @@ def announce(text, color="yellow"):
     mc.cmd(f'tellraw @a {{text:{s(text)},color:"{color}",bold:true}}')
 
 
-def grow(pet, by):
-    old = pet["size"]
-    pet["size"] = round(min(MAX, pet["size"] + by), 3)
-    _round["grown"][pet["uid"]] = _round["grown"].get(pet["uid"], 0) + (pet["size"] - old)
-    if pet["size"] != old:
-        _dirty.add(pet["uid"])
+def gain(pet, xp):
+    """XP in; sizes, labels and the sidebar are updated in flush() (batched, likes come in floods)."""
+    pet["xp"] = pet.get("xp", 0) + xp
+    _round["grown"][pet["uid"]] = _round["grown"].get(pet["uid"], 0) + xp
+    _round.setdefault("pending", {})[pet["uid"]] = _round.get("pending", {}).get(pet["uid"], 0) + xp
+    _dirty.add(pet["uid"])
 
 
 def handle(kind, p, kw):
@@ -164,7 +187,7 @@ def handle(kind, p, kw):
             return  # a pet is born on a comment, follow or gift; likes alone don't spawn one
         ent = asked[0] if asked else ("wolf" if p["follow"] else "chicken")
         pet = pets[uid] = {"uid": uid, "n": max([x["n"] for x in pets.values()] + [0]) + 1, "name": p["name"], "kind": ent,
-                           "size": START, "awake": False, "last": now, "born": now, "coins": 0, "avatar": p["avatar"]}
+                           "size": size_of(1), "xp": 0, "lv": 1, "awake": False, "last": now, "born": now, "coins": 0, "avatar": p["avatar"]}
         if spawn(pet, p["avatar"], p["follow"]):
             announce(f"{p['name']} çiftliğe katıldı! ({NAMES.get(ent, ent)} doğdu)", "green")
         return
@@ -184,44 +207,67 @@ def handle(kind, p, kw):
     if kind == "comment":
         if now - pet.get("last_c", 0) >= 3:  # spam doesn't count faster than one every 3 s
             pet["last_c"] = now
-            grow(pet, 0.02)
+            gain(pet, XP["comment"])
     elif kind == "like":
-        grow(pet, min(0.1, 0.002 * int(kw.get("count", 1) or 1)))
+        gain(pet, XP["like"] * max(1, int(kw.get("count", 1) or 1)))
+    elif kind == "share":
+        gain(pet, XP["share"])
     elif kind == "follow":
         if pet["kind"] == "chicken":  # followed: the chicken becomes a dog
             pet["kind"] = "wolf"
             spawn(pet, p["avatar"], True)
             announce(f"{p['name']} takip etti, tavuğu köpek oldu!", "gold")
-        grow(pet, 0.2)
-        draw(pet, p["avatar"], True)
+        gain(pet, XP["follow"])
     elif kind == "gift":
         coins = int(kw.get("coins", 1) or 1)
         pet["coins"] = pet.get("coins", 0) + coins
         mc.cmd(f"effect give {sel(pet)} minecraft:glowing 90 0 true")
         mc.cmd(f"execute at {sel(pet)} run particle minecraft:totem_of_undying ~ ~1 ~ 0.5 1 0.5 0.3 60 force @a")
-        grow(pet, 0.3 + 0.02 * coins)
-        if coins >= 99:
-            pet["size"] = max(pet["size"], 3.0)
-            _dirty.add(uid)
-        announce(f"{p['name']} hediye attı, {NAMES.get(pet['kind'], 'peti')} büyüyor!", "light_purple")
-        draw(pet, p["avatar"], p["follow"])
+        gain(pet, XP["coin"] * coins)
+        announce(f"{p['name']} hediye attı: +{XP['coin'] * coins} XP!", "light_purple")
 
 
 def flush():
-    """Send size changes (at most every couple of seconds), move new giants to the stage."""
+    """Apply XP: new level -> new size, label and effects; DEV moves to the stage; round XP to the sidebar."""
+    pend = _round.pop("pending", {})
+    for uid, xp in pend.items():
+        pet = pets.get(uid)
+        if pet:
+            h = f"p{pet['n']}"
+            mc.cmd(f"scoreboard players add {h} evtur {xp}")
+            if not pet.get("sb_named"):
+                mc.cmd(f'scoreboard players display name {h} evtur {{text:{s(pet["name"][:16])},color:"white"}}')
+                pet["sb_named"] = True
     for uid in list(_dirty):
         _dirty.discard(uid)
         pet = pets.get(uid)
         if not pet or not pet.get("awake"):
             continue
+        lv, old = level(pet.get("xp", 0)), pet.get("lv", 1)
+        if lv == old and pet.get("size") == size_of(lv) and (lv < GIANT_LV or pet.get("giant")):
+            continue
+        pet["lv"], pet["size"] = lv, size_of(lv)
         mc.cmd(f"attribute {sel(pet)} minecraft:scale base set {pet['size']:.2f}")
         sc = av_scale(pet)
         mc.cmd(f"data modify entity {sel(pet, True)} transformation.scale set value [{sc}f,{sc}f,{sc}f]")
-        if pet["size"] >= GIANT and not pet.get("giant"):
+        mc.cmd(f"data modify entity {sel(pet, True)} text.extra[-1] set value {name_part(pet)}")
+        if lv > old:
+            mc.cmd(f"execute at {sel(pet)} run particle minecraft:happy_villager ~ ~1 ~ 0.6 0.8 0.6 0 25 force @a")
+            mc.cmd(f'title @a actionbar {{text:{s(pet["name"] + " Lv " + str(lv) + "!")},color:"yellow",bold:true}}')
+            st_new, st_old = stage(lv)[0], stage(old)[0]
+            if st_new != st_old:
+                color = stage(lv)[1]
+                mc.cmd(f'title @a subtitle {{text:{s(pet["name"] + " · " + NAMES.get(pet["kind"], "peti"))},color:"white"}}')
+                mc.cmd(f'title @a title {{text:{s(st_new + "!")},color:"{color}",bold:true}}')
+                mc.cmd(f"execute at {sel(pet)} run playsound minecraft:ui.toast.challenge_complete master @a ~ ~ ~ 4 1")
+                announce(f"{pet['name']}'in {NAMES.get(pet['kind'], 'peti')} {st_new} oldu! (Lv {lv})", color)
+        if lv >= LEGEND_LV:
+            mc.cmd(f"effect give {sel(pet)} minecraft:glowing infinite 0 true")
+        if lv >= GIANT_LV and not pet.get("giant"):
             pet["giant"] = True
             x1, z1, x2, z2 = STAGE
             mc.cmd(f"tp {sel(pet)} {random.randint(x1, x2)} {STAGE_Y} {random.randint(z1, z2)}")
-            announce(f"{pet['name']}'in {NAMES.get(pet['kind'], 'peti')} DEV oldu! Devler Sahnesi'ne taşındı!", "gold")
+            announce(f"{pet['name']}'in {NAMES.get(pet['kind'], 'peti')} DEV oldu, Devler Sahnesi'ne taşındı!", "gold")
 
 
 def housekeeping():
@@ -235,11 +281,16 @@ def housekeeping():
     if now - _round["start"] >= ROUND_S:
         grown = _round["grown"]
         _round["start"], _round["grown"] = now, {}
+        mc.cmd("scoreboard players reset * evtur")
+        for p in pets.values():
+            p.pop("sb_named", None)
         if grown:
-            uid = max(grown, key=lambda u: (pets[u]["size"], grown[u]) if u in pets else (0, 0))
+            uid = max(grown, key=lambda u: grown[u])
             pet = pets.get(uid)
             if pet:
-                announce(f"Turun kazananı: {pet['name']}! En büyük pet onun, profiline bakıyoruz!", "gold")
+                announce(f"Turun kazananı: {pet['name']} (+{grown[uid]} XP)! Profiline bakıyoruz!", "gold")
+                mc.cmd(f'title @a title {{text:"TUR BİTTİ",color:"gold",bold:true}}')
+                mc.cmd(f'title @a subtitle {{text:{s("Kazanan: " + pet["name"])},color:"white"}}')
                 mc.cmd(f"effect give {sel(pet)} minecraft:glowing 60 0 true")
                 if win[0]:
                     win[0](uid)
@@ -248,11 +299,18 @@ def housekeeping():
 
 def check_world():
     """After a restart: pets that should be on the farm but aren't (new map, world reset) are spawned again."""
+    mc.cmd('scoreboard objectives add evtur dummy {text:"TUR XP · 5 dk",color:"gold",bold:true}')
+    mc.cmd("scoreboard objectives setdisplay sidebar evtur")
+    for pet in pets.values():  # pets from before the XP system: size comes from level now
+        pet.setdefault("xp", 0)
+        pet.pop("sb_named", None)
+        pet["lv"] = level(pet["xp"])
+        pet["size"] = size_of(pet["lv"])
     for pet in pets.values():
         if pet.get("awake") and "passed" not in mc.cmd(f"execute if entity @e[tag=evp_{pet['n']}]"):
             pet["giant"] = False  # a new map: everyone starts in the meadow, giants move to the stage again on the next growth
             spawn(pet, pet.get("avatar", ""), True)
-            if pet["size"] >= GIANT:
+            if pet.get("lv", 1) >= GIANT_LV:
                 _dirty.add(pet["uid"])
     save()
 
