@@ -1,0 +1,9 @@
+BAT DOSYALARI
+FUZE.bat            Fuze sunucusunu acar (Mattupolis sehri, NeoForge 1.21.1)
+FUZE_SIFIRLA.bat    Sehri sifirdan kurar (patlayan her sey geri gelir), oyun durumunu sifirlar
+FUZE_DEMO.bat       Deneme turu: sahte izleyiciler yorum/fuze/hediye/destek/saldir yapar
+MINECRAFT.bat       Ciftlik + kopru sunucusu (Paper 26.3)
+PANEL.bat           TikTok paneli (oyunlari canli yayina baglar)
+MODLAR_FUZE.bat     Oyun modlarini fuze icin ayarlar  -> TLauncher: NeoForge 1.21.1
+MODLAR_CIFTLIK.bat  Oyun modlarini ciftlik/kopru icin ayarlar -> TLauncher: Fabric 26.3
+Sira: PANEL.bat + FUZE.bat acik olsun, MODLAR_FUZE.bat, TLauncher NeoForge 1.21.1, FUZE SAVASI sunucusu.
