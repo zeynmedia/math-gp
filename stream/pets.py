@@ -12,7 +12,8 @@ import mc
 
 HERE = Path(__file__).resolve().parent
 STATE = HERE / "pets.json"
-Y = -60
+Y = 71          # standing level in the pet meadow (minecraft/ciftlik, built by mc_build_farm.py)
+STAGE_Y = 64    # the giants' stage floats on the lake
 
 # what a viewer can ask for in a comment -> (entity, pen)
 KINDS = {
@@ -24,8 +25,8 @@ KINDS = {
 NAMES = {"wolf": "köpeği", "fox": "tilkisi", "cat": "kedisi", "rabbit": "tavşanı", "frog": "kurbağası", "chicken": "tavuğu",
          "pig": "domuzu", "cow": "ineği", "sheep": "koyunu", "horse": "atı", "panda": "pandası", "polar_bear": "ayısı",
          "llama": "laması", "goat": "keçisi"}
-PENS = {"nw": (-37, -37, -5, -5), "ne": (5, -37, 37, -5), "sw": (-37, 5, -5, 37), "se": (5, 5, 37, 37)}
-STAGE = (54, -11, 76, 11)
+PENS = {"nw": (314, -30, 330, -18), "ne": (338, -30, 354, -18), "sw": (314, -10, 330, 2), "se": (338, -10, 354, 2)}
+STAGE = (301, 21, 321, 35)
 START, MAX, GIANT = 0.6, 5.0, 2.5
 MAX_AWAKE = 60          # more than this many pets on the farm: the quietest go to sleep in the barn
 SLEEP_AFTER = 15 * 60   # ...if they've been quiet this long
@@ -117,11 +118,12 @@ def spawn(pet, url, follow):
     ent, pen = pet["kind"], KINDS_BY_ENT[pet["kind"]]
     x1, z1, x2, z2 = STAGE if pet.get("giant") else PENS[pen]
     x, z = random.randint(x1, x2), random.randint(z1, z2)
+    y = STAGE_Y if pet.get("giant") else Y
     sc = av_scale(pet)
     mc.cmd(f"kill @e[tag=evp_{pet['n']}]")
     mc.cmd(f"kill @e[tag=eva_{pet['n']}]")
     r = mc.cmd(
-        f'summon minecraft:{ent} {x} {Y} {z} {{Tags:["evpet","evp_{pet["n"]}"],PersistenceRequired:1b,Invulnerable:1b,'
+        f'summon minecraft:{ent} {x} {y} {z} {{Tags:["evpet","evp_{pet["n"]}"],PersistenceRequired:1b,Invulnerable:1b,'
         f'CustomName:{s(pet["name"][:18])},CustomNameVisible:0b,'
         f'Passengers:[{{id:"minecraft:text_display",Tags:["evav","eva_{pet["n"]}"],billboard:"center",background:0,line_width:400,'
         f'transformation:{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.35f,0f],scale:[{sc}f,{sc}f,{sc}f]}},'
@@ -162,12 +164,14 @@ def handle(kind, p, kw):
             return  # a pet is born on a comment, follow or gift; likes alone don't spawn one
         ent = asked[0] if asked else ("wolf" if p["follow"] else "chicken")
         pet = pets[uid] = {"uid": uid, "n": max([x["n"] for x in pets.values()] + [0]) + 1, "name": p["name"], "kind": ent,
-                           "size": START, "awake": False, "last": now, "born": now, "coins": 0}
+                           "size": START, "awake": False, "last": now, "born": now, "coins": 0, "avatar": p["avatar"]}
         if spawn(pet, p["avatar"], p["follow"]):
             announce(f"{p['name']} çiftliğe katıldı! ({NAMES.get(ent, ent)} doğdu)", "green")
         return
     pet["last"] = now
     pet["name"] = p["name"]
+    if p["avatar"]:
+        pet["avatar"] = p["avatar"]
     if not pet.get("awake"):
         spawn(pet, p["avatar"], p["follow"])
         announce(f"{p['name']} geri geldi, {NAMES.get(pet['kind'], 'peti')} ahırdan çıktı!", "aqua")
@@ -216,7 +220,7 @@ def flush():
         if pet["size"] >= GIANT and not pet.get("giant"):
             pet["giant"] = True
             x1, z1, x2, z2 = STAGE
-            mc.cmd(f"tp {sel(pet)} {random.randint(x1, x2)} {Y} {random.randint(z1, z2)}")
+            mc.cmd(f"tp {sel(pet)} {random.randint(x1, x2)} {STAGE_Y} {random.randint(z1, z2)}")
             announce(f"{pet['name']}'in {NAMES.get(pet['kind'], 'peti')} DEV oldu! Devler Sahnesi'ne taşındı!", "gold")
 
 
@@ -243,10 +247,13 @@ def housekeeping():
 
 
 def check_world():
-    """After a restart: pets that should be on the farm but aren't (world reset, killed) are spawned again."""
+    """After a restart: pets that should be on the farm but aren't (new map, world reset) are spawned again."""
     for pet in pets.values():
         if pet.get("awake") and "passed" not in mc.cmd(f"execute if entity @e[tag=evp_{pet['n']}]"):
-            pet["awake"] = False
+            pet["giant"] = False  # a new map: everyone starts in the meadow, giants move to the stage again on the next growth
+            spawn(pet, pet.get("avatar", ""), True)
+            if pet["size"] >= GIANT:
+                _dirty.add(pet["uid"])
     save()
 
 

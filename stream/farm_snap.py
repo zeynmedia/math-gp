@@ -1,12 +1,14 @@
 """Top-down picture of the pet farm with every awake pet at its real position (asks the server over RCON).
 python stream/farm_snap.py OUT.png"""
 import io, json, re, sys, urllib.request
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 import mc, pets
 
-X0, Z0, X1, Z1 = -48, -74, 86, 46   # world area drawn
-PX = 9                              # pixels per block
+X0, Z0, X1, Z1 = 262, -112, 372, 46  # world area drawn (minecraft/ciftlik: meadow, windmill, farmhouse, lake stage)
+PX = 8                              # pixels per block
+REGION = pets.HERE.parent / "minecraft" / "ciftlik" / "dimensions" / "minecraft" / "overworld" / "region"
 
 
 def to_px(x, z):
@@ -29,22 +31,14 @@ def font(n):
 
 
 def main(out):
-    W, H = (X1 - X0) * PX, (Z1 - Z0) * PX
-    im = Image.new("RGB", (W, H), (106, 170, 60))
+    import mc_topview
+    mc.cmd("save-all flush")  # the picture is drawn from the region files on disk
+    tmp = str(Path(out).with_name("_top.png"))
+    mc_topview.main(str(REGION), tmp, (X0, Z0, X1, Z1))
+    im = Image.open(tmp).convert("RGB")
+    im = im.resize((im.width * PX, im.height * PX), Image.NEAREST)
     d = ImageDraw.Draw(im)
-    rect(d, -40, -40, 40, 40, (96, 160, 52), (120, 85, 45), 4)            # farm + outer fence
-    rect(d, -40, -1, 40, 1, (190, 160, 100)); rect(d, -1, -56, 1, 40, (190, 160, 100)); rect(d, 41, -1, 49, 1, (190, 160, 100))
-    for cx, cz in ((-21, -21), (21, -21), (-21, 21), (21, 21)):          # ponds
-        rect(d, cx + 6, cz + 6, cx + 10, cz + 9, (60, 110, 220))
-    rect(d, 50, -15, 80, 15, (235, 235, 235), (200, 170, 40), 5); rect(d, 60, -5, 70, 5, (245, 200, 50))  # stage
-    rect(d, -10, -70, 10, -57, (150, 60, 45), (90, 60, 35), 5)          # barn
-    rect(d, -2, -50, 2, -44, (150, 150, 150))                           # spawn
     f, fs = font(34), font(22)
-    for x, z, t in ((-21, -36, "KÖPEK BAHÇESİ"), (21, -36, "KEDİ & TAVŞAN"), (-21, 36, "ÇİFTLİK"), (21, 36, "VAHŞİ KÖŞE"),
-                    (65, -13, "DEVLER SAHNESİ"), (0, -66, "AHIR"), (0, -52, "spawn")):
-        px, pz = to_px(x, z)
-        d.text((px, pz), t, fill=(255, 255, 255), font=f if t != "spawn" else fs, anchor="mm", stroke_width=3, stroke_fill=(0, 0, 0))
-
     pets.load()
     shown = 0
     for pet in sorted(pets.pets.values(), key=lambda p: p["size"]):
