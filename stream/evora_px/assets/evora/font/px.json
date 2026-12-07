@@ -1,1 +1,1 @@
-{"providers": [{"type": "bitmap", "file": "evora:font/px.png", "height": 9, "ascent": 8, "chars": ["\ue000"]}, {"type": "space", "advances": {"\ue001": -1}}]}
+{"providers": [{"type": "bitmap", "file": "evora:font/px.png", "height": 10, "ascent": 9, "chars": ["\ue000"]}, {"type": "space", "advances": {"\ue001": -2}}]}
