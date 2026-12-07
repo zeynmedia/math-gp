@@ -39,7 +39,8 @@ GIANT_LV, LEGEND_LV = 15, 25
 MAX_AWAKE = 60          # more than this many pets on the farm: the quietest go to sleep in the barn
 SLEEP_AFTER = 15 * 60   # ...if they've been quiet this long
 ROUND_S = 5 * 60        # every round the biggest pet of the round wins a profile look
-AV = 24                 # avatar is AV x AV pixels
+AV = 32                 # avatar is AV x AV pixels
+PX = ""      # one gapless pixel: needs the evora_px resource pack (stream/evora_px) in the client
 
 pets = {}   # uid -> {n, name, kind, size, awake, last, giant, avatar_done}
 q = queue.Queue()
@@ -89,13 +90,20 @@ def avatar_rows(url):
     for y in range(AV):
         runs = []
         for x in range(AV):
-            r, g, b = (min(255, (c // 12) * 12 + 6) for c in im.getpixel((x, y)))  # fewer distinct colours -> more merging
+            r, g, b = (min(255, (c // 8) * 8 + 4) for c in im.getpixel((x, y)))  # fewer distinct colours -> more merging
             col = f"#{r:02X}{g:02X}{b:02X}"
             if runs and runs[-1][0] == col:
                 runs[-1][1] += 1
             else:
                 runs.append([col, 1])
-        rows.append(",".join(f'{{text:"{"█" * n}",color:"{c}"}}' for c, n in runs))
+        parts = [f'{{text:"{PX * n}",color:"{c}",font:"evora:px"}}' for c, n in runs]
+        chunks, cur = [], []                       # RCON packets top out near 1446 bytes: split long rows
+        for p in parts:
+            if cur and len(",".join(cur + [p]).encode()) > 1100:
+                chunks.append(",".join(cur)); cur = []
+            cur.append(p)
+        chunks.append(",".join(cur))
+        rows.append(chunks)
     return rows
 
 
@@ -120,7 +128,7 @@ def name_part(pet, p_follow=True):
 
 
 def av_scale(pet):
-    return round(0.16 * (0.7 + 0.3 * pet["size"]), 3)
+    return round(0.12 * (0.7 + 0.3 * pet["size"]), 3)
 
 
 def draw(pet, url, follow):
@@ -129,8 +137,10 @@ def draw(pet, url, follow):
     mc.cmd(f'data modify entity {a} text set value {{text:"",extra:[""]}}')
     if url:
         try:
-            for row in avatar_rows(url):
-                mc.cmd(f'data modify entity {a} text.extra append value {{text:"",extra:[{row},"\\n"]}}')
+            for chunks in avatar_rows(url):
+                for c in chunks:
+                    mc.cmd(f'data modify entity {a} text.extra append value {{text:"",extra:[{c}]}}')
+                mc.cmd(f'data modify entity {a} text.extra append value "\\n"')
             pet["avatar_done"] = True
         except Exception as e:
             log("pet resmi alınamadı:", pet["name"], type(e).__name__)
