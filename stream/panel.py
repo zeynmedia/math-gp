@@ -10,11 +10,13 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pets  # viewer pets on the Minecraft farm (stream/pets.py)
 import kopru  # bridge battle in the amplified world (stream/kopru.py)
+import fuze  # missile war on the NeoForge + Ballistix server (stream/fuze.py)
 
 
 def game_event(*a, **k):
     pets.event(*a, **k)
     kopru.event(*a, **k)
+    fuze.event(*a, **k)
 
 
 HERE = Path(__file__).parent
@@ -679,6 +681,7 @@ if __name__ == "__main__":
                     people[uid]["seen"] = False
         pets.start(log, pet_winner)
         kopru.start(log)
+        fuze.start(log)
         log("pet çiftliği: açık (Minecraft sunucusu: MINECRAFT.bat)")
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
