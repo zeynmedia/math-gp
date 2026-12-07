@@ -368,6 +368,273 @@ def handle(kind, person, kw, p):
         act(f"{person['name']} paylaştı: sana NÜKLEER BAŞLIK!", "aqua")
 
 
+# ---- SAKLAMBAÇ (hide and seek): the streamer hides, viewers guess coordinates -------------------------------------
+#   comment "120 -45" (x z, or x y z) -> a missile lands there (once per 20 s each); a miss tells how far off it was
+#   every 500 likes   -> a hint: the 50x50 square he is in
+#   gift 1-4 coins    -> his coordinates on screen for 15 s
+#   gift 5-29         -> coordinates + he glows for 30 s
+#   gift 30-99        -> coordinates + 3 missiles at his exact spot
+#   gift 100+         -> NUCLEAR missile at his exact spot
+#   "destek"/follow   -> a 30 s shield for him: missiles near him are shot down
+#   3 hits in a round -> "YAKALANDIN!", the viewer with most hits wins a profile look; survive 5 min -> he wins
+HIT_R = 7          # within this many blocks of the impact = hit
+LIVES = 3
+_hs = {"hits": {}, "lives": LIVES, "shield": 0, "start": time.time()}
+
+
+def fast_ground(x, z):
+    """Top solid block, coarse then fine (keeps RCON calls low)."""
+    def solid(y):
+        return all("passed" not in F(f"execute if block {x} {y} {z} {tag}") for tag in ("air", "#minecraft:replaceable", "#minecraft:leaves"))
+    y = 200
+    while y > 40 and not solid(y):
+        y -= 8
+    y += 8
+    while y > 40 and not solid(y):
+        y -= 1
+    return y
+
+
+def silo_launch(missile, warhead, target):
+    i = st["next_silo"] % len(V_SILOS)
+    st["next_silo"] = i + 1
+    dx, dz = V_SILOS[i]
+    launch(VB[0] + dx, VB[1] + dz, st["gy"]["v"] + 1, missile, warhead, target)
+
+
+def coords(p):
+    xyz = pos(p)
+    return xyz and (xyz[0], xyz[2])
+
+
+def reveal(p, person, secs, glow=False):
+    c = coords(p)
+    if not c:
+        return
+    F(f'title @a times 5 {secs * 20} 10')
+    F(f'title @a title {J(f"X {c[0]}   Z {c[1]}", "gold")}')
+    F(f'title @a subtitle {J(person["name"] + " yayıncının yerini açıkladı!", "white")}')
+    if glow:
+        F(f"effect give {p} minecraft:glowing {secs} 0 true")
+    announce(f"KONUM: X {c[0]} Z {c[1]}  ({person['name']} açıkladı)", "gold")
+
+
+def seek_shot(p, person, x, z, missile="ballistix:missiletier1", warhead="ballistix:condensive", name="FÜZE"):
+    y = fast_ground(x, z)
+    F(f"particle minecraft:dust{{color:[1.0,0.1,0.1],scale:3}} {x} {y+1} {z} 0.3 12 0.3 0 300 force @a")
+    silo_launch(missile, warhead, (x, y, z))
+    act(f"{person['name']} → X {x} Z {z}: {name} GELİYOR!")
+    shield = _hs["shield"] > time.time()
+    threading.Thread(target=_judge, args=(p, person, x, z, shield), daemon=True).start()
+
+
+def _judge(p, person, x, z, shield):
+    time.sleep(4.5)   # roughly when it lands
+    c = coords(p)
+    if not c:
+        return
+    d = round(math.hypot(c[0] - x, c[1] - z))
+    if d <= HIT_R and shield:
+        F("ballistix wipeallmissiles")
+        act(f"KALKAN! {person['name']}'in füzesi havada patladı", "aqua")
+    elif d <= HIT_R:
+        _hs["hits"][person["id"]] = _hs["hits"].get(person["id"], 0) + 1
+        _round["people"][person["id"]] = person
+        _hs["lives"] -= 1
+        F(f'title @a title {J(person["name"] + " VURDU!", "red")}')
+        F(f'title @a subtitle {J(f"{_hs["lives"]} can kaldı", "yellow")}')
+        announce(f"{person['name']} yayıncıyı VURDU! ({d} blok)", "red")
+        if _hs["lives"] <= 0:
+            end_hide(False)
+    else:
+        hint = "ÇOK YAKIN!" if d < 20 else "yakın" if d < 50 else "uzak" if d < 120 else "çok uzak"
+        announce(f"{person['name']} ıskaladı: {d} blok ({hint})", "gray")
+
+
+def end_hide(streamer_won):
+    h = _hs["hits"]
+    uid = max(h, key=lambda u: h[u]) if h else None
+    who = _round["people"].get(uid, {}).get("name") if uid else None
+    if streamer_won:
+        F(f'title @a title {J("SAKLANDI, KAZANDI!", "green")}')
+        F(f'title @a subtitle {J("5 dakika boyunca yakalanmadı", "white")}')
+    else:
+        F(f'title @a title {J("YAKALANDIN!", "dark_red")}')
+        F(f'title @a subtitle {J(("En çok vuran: " + who) if who else "", "yellow")}')
+        if who and win[0]:
+            try:
+                win[0](uid)
+            except Exception:
+                pass
+    _hs.update(hits={}, lives=LIVES, start=time.time())
+    _kills["n"] = 0
+
+
+def hide_bar():
+    left = max(0, int(ROUND_S - (time.time() - _hs["start"])))
+    sh = " · KALKAN AÇIK" if _hs["shield"] > time.time() else ""
+    F(f"bossbar set evora:us max {LIVES}")
+    F(f"bossbar set evora:us value {_hs['lives']}")
+    F(f"bossbar set evora:us color {'green' if _hs['lives'] == LIVES else 'yellow' if _hs['lives'] > 1 else 'red'}")
+    F(f'bossbar set evora:us name {json.dumps({"text": "", "extra": [{"text": "SAKLAMBAÇ ", "color": "gold", "bold": True}, {"text": "♥" * _hs["lives"] + "♡" * (LIVES - _hs["lives"]), "color": "red", "bold": True}, {"text": f"  ·  {left // 60}:{left % 60:02d}  ·  av {_kills['n']}  ·  yoruma X Z yaz, füze oraya iner{sh}", "color": "gray"}]}, ensure_ascii=False)}')
+
+
+def handle_hide(kind, person, kw, p):
+    uid, now = person["id"], time.time()
+    _round["people"][uid] = person
+    if kind == "comment":
+        text = (kw.get("text") or "").lower()
+        body_cmd(person, text, p, now)
+        nums = [int(n) for n in re.findall(r"-?\d+", text)]
+        if len(nums) >= 2 and now - _last.get(uid, 0) >= 20:
+            x, z = (nums[0], nums[2]) if len(nums) >= 3 else (nums[0], nums[1])
+            if abs(x - PB[0]) <= 400 and abs(z - PB[1]) <= 400:
+                _last[uid] = now
+                seek_shot(p, person, x, z)
+        elif re.search(r"destek|yard[iı]m|koru|kalkan", text) and now - _last.get((uid, "d"), 0) >= 60:
+            _last[(uid, "d")] = now
+            _hs["shield"] = max(_hs["shield"], now) + 30
+            act(f"{person['name']} KALKAN verdi! (30 sn)", "aqua")
+    elif kind == "like":
+        _likes["n"] += int(kw.get("count", 1) or 1)
+        while _likes["n"] >= 500:
+            _likes["n"] -= 500
+            c = coords(p)
+            if c:
+                bx, bz = c[0] // 50 * 50, c[1] // 50 * 50
+                announce(f"İPUCU (beğeniler): yayıncı X {bx}..{bx+50}, Z {bz}..{bz+50} arasında!", "yellow")
+    elif kind == "gift":
+        c = int(kw.get("coins", 1) or 1)
+        revive(person, p)
+        if c >= 100:
+            xy = coords(p)
+            reveal(p, person, 10, True)
+            if xy:
+                F(f'title @a title {J("NÜKLEER FÜZE!", "dark_red")}')
+                seek_shot(p, person, xy[0], xy[1], "ballistix:missiletier3", "ballistix:nuclear", "NÜKLEER FÜZE")
+        elif c >= 30:
+            xy = coords(p)
+            reveal(p, person, 20, True)
+            if xy:
+                for _ in range(3):
+                    seek_shot(p, person, xy[0] + random.randint(-3, 3), xy[1] + random.randint(-3, 3), "ballistix:missiletier2", "ballistix:thermobaric", "BOMBARDIMAN")
+        elif c >= 5:
+            reveal(p, person, 30, True)
+        else:
+            reveal(p, person, 15)
+    elif kind == "follow":
+        _hs["shield"] = max(_hs["shield"], now) + 30
+        act(f"{person['name']} takip etti: 30 sn KALKAN!", "aqua")
+    elif kind == "share":
+        reveal(p, person, 15)
+
+
+# ---- viewer bodies: every viewer who writes walks the city as a named villager; the streamer hunts them -----------
+#   any comment   -> your body appears somewhere in the city (if dead: again 2 min after you died, or right away with a gift)
+#   "kaç"/"saklan" -> your body runs: speed + jumps somewhere else nearby (once per 30 s)
+#   "saldır"       -> your body turns into a piglin brute (attacks only the streamer) for 20 s and goes for the streamer
+#   killed (sword, missile, anything) -> "AHMET ÖLDÜ!", counts for the streamer
+MAX_BODIES = 25
+CITY_R = 120       # bodies spread within this many blocks of the base
+_bodies = {}       # uid -> {n, name, dead_until, zombie_until, busy}
+_kills = {"n": 0}
+
+
+def body_nbt(b, zombie=False):
+    name = s(J(b["name"][:16], "red" if zombie else "yellow"))
+    head = '{id:"minecraft:player_head",count:1}' if zombie else "{}"
+    return (f'{{Tags:["evb","evb_{b["n"]}"],CustomName:{name},CustomNameVisible:1b,PersistenceRequired:1b,'
+            f'ArmorItems:[{{}},{{}},{{}},{head}]' + (',IsImmuneToZombification:1b' if zombie else '') + '}')
+
+
+def body_alive(b):
+    return "passed" in F(f"execute if entity @e[tag=evb_{b['n']}]")
+
+
+def spawn_body(person, p):
+    uid = person["id"]
+    b = _bodies.get(uid)
+    if b and (b["busy"] or body_alive(b)):
+        return b
+    if not b:
+        if sum(1 for x in _bodies.values() if body_alive(x)) >= MAX_BODIES:
+            return None
+        b = _bodies[uid] = {"n": len(_bodies) + 1, "name": person["name"], "dead_until": 0, "zombie_until": 0, "busy": False}
+    b["name"] = person["name"]
+    F(f"summon villager {PB[0]} 200 {PB[1]} {body_nbt(b)}")
+    time.sleep(0.5)
+    F(f"spreadplayers {PB[0]} {PB[1]} 4 {CITY_R} false @e[tag=evb_{b['n']}]")
+    act(f"{person['name']} şehre girdi!", "yellow")
+    return b
+
+
+def body_pos(b):
+    m = re.findall(r"(-?[\d.]+)d", F(f"data get entity @e[tag=evb_{b['n']},limit=1] Pos"))
+    return tuple(float(v) for v in m[:3]) if len(m) >= 3 else None
+
+
+def swap_body(b, zombie):
+    xyz = body_pos(b)
+    if not xyz:
+        return
+    b["busy"] = True
+    F(f"kill @e[tag=evb_{b['n']}]")
+    F(f"summon {'piglin_brute' if zombie else 'villager'} {xyz[0]:.1f} {xyz[1]:.1f} {xyz[2]:.1f} {body_nbt(b, zombie)}")
+    if zombie:
+        F(f"effect give @e[tag=evb_{b['n']}] minecraft:speed 20 1 true")
+    b["busy"] = False
+
+
+def body_cmd(person, text, p, now):
+    uid = person["id"]
+    b = _bodies.get(uid)
+    if b and b["dead_until"] > now:
+        return
+    b = spawn_body(person, p)
+    if not b:
+        return
+    if re.search(r"ka[çc]|sakla", text) and now - _last.get((uid, "k"), 0) >= 30:
+        _last[(uid, "k")] = now
+        F(f"effect give @e[tag=evb_{b['n']}] minecraft:speed 10 2 true")
+        xyz = body_pos(b)
+        if xyz:
+            F(f"spreadplayers {xyz[0]:.0f} {xyz[2]:.0f} 2 25 false @e[tag=evb_{b['n']}]")
+        act(f"{person['name']} kaçtı!", "yellow")
+    elif re.search(r"sald[ıi]r", text) and now - _last.get((uid, "s"), 0) >= 40:
+        _last[(uid, "s")] = now
+        swap_body(b, True)
+        b["zombie_until"] = now + 20
+        act(f"{person['name']} SALDIRIYA GEÇTİ, sana geliyor!", "red")
+
+
+def check_bodies(now):
+    for uid, b in list(_bodies.items()):
+        if b["busy"] or b["dead_until"] > now:
+            continue
+        if b["dead_until"]:
+            b["dead_until"] = 0   # can come back with the next comment
+            continue
+        if b["zombie_until"] and b["zombie_until"] < now:
+            b["zombie_until"] = 0
+            swap_body(b, False)
+            continue
+        if not body_alive(b):
+            b["dead_until"] = now + 120
+            b["zombie_until"] = 0
+            _kills["n"] += 1
+            F(f'title @a title {J(b["name"].upper() + " ÖLDÜ!", "red")}')
+            F(f'title @a subtitle {J("2 dk sonra geri gelir · hediye atarsa hemen", "gray")}')
+            F("execute as @a at @s run playsound minecraft:entity.player.levelup master @s ~ ~ ~ 2 0.6")
+            announce(f"{b['name']} avlandı! (bu tur {_kills['n']} av)", "red")
+
+
+def revive(person, p):
+    b = _bodies.get(person["id"])
+    if b and b["dead_until"] > time.time():
+        b["dead_until"] = 0
+        spawn_body(person, p)
+        act(f"{person['name']} hediyeyle DİRİLDİ!", "light_purple")
+
 def my_silos(p):
     """The streamer's silos fire themselves once loaded: at a random standing viewer tower."""
     gp = st["gy"]["p"] + 1
@@ -442,9 +709,15 @@ def worker():
                 wait = COOLDOWN - (now - last_fire)
                 if wait > 0 and item[0] in ("comment", "like", "gift", "_later"):
                     time.sleep(wait)
-                handle(*item, p)
+                (handle_hide if st.get("mode", "saklambac") == "saklambac" else handle)(*item, p)
                 last_fire = time.time()
-            if now - last_check > 2:
+            if now - last_check > 2 and st.get("mode", "saklambac") == "saklambac":
+                last_check = now
+                check_bodies(now)
+                if now - _hs["start"] >= ROUND_S:
+                    end_hide(True)
+                hide_bar()
+            elif now - last_check > 2:
                 last_check = now
                 my_silos(p)
                 check_towers()
