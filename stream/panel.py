@@ -24,7 +24,13 @@ lock = threading.Lock()
 
 
 def log(*a):
-    print(time.strftime("%H:%M:%S"), *a, flush=True)
+    line = " ".join([time.strftime("%H:%M:%S")] + [str(x) for x in a])
+    print(line, flush=True)
+    try:  # actions go to panel.log too, next to the events
+        with open(HERE / "panel.log", "a", encoding="utf-8") as f:
+            f.write("# " + line + "\n")
+    except OSError:
+        pass
 
 
 last_event = [time.time()]
@@ -443,7 +449,15 @@ def show(pick, waiting):
                 return
         else:
             open_profile(pick["id"])
-        time.sleep(0.8)
+            time.sleep(1.5)
+            try:
+                if on_list(screen()):  # still on the list: the link didn't take, try once more
+                    log("profil açılmadı, tekrar:", pick["id"])
+                    open_profile(pick["id"])
+                    time.sleep(1.5)
+            except Exception:
+                pass
+        time.sleep(0.3)
         review(secs)
         for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
             adb("input", "keyevent", "4")
