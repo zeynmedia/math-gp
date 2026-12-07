@@ -401,6 +401,33 @@ def viewers_now():
         return 0
 
 
+LITE = APP.endswith(".go")
+ROW_Y0, ROW_DY, ROW_N = 208 / 1600, 144 / 1600, 9  # rows of "Yeni takipçiler" as a share of the screen height
+
+
+def tap_row(pick):
+    """Lite: on the list, newest follower is the top row; tap this person's row. Only followers are on the list."""
+    if not pick["follow"] or not pick.get("followed"):
+        log("lite: listede yok, atlandı:", pick["id"])
+        return False
+    if not refresh_list():  # fresh list, so the newest follows are at the top
+        return False
+    time.sleep(0.8)
+    with lock:
+        row = sum(1 for p in people.values() if p["follow"] and p.get("followed", 0) > pick["followed"])
+    if row >= ROW_N:
+        log("lite: listede çok aşağıda, atlandı:", pick["id"], row)
+        return False
+    W, H = wh()
+    adb("input", "tap", str(int(W * 0.4)), str(int(H * (ROW_Y0 + row * ROW_DY))))
+    time.sleep(1.5)
+    if on_list(screen()):
+        log("lite: satır açılmadı:", pick["id"], row)
+        return False
+    log("lite: satır", row, "açıldı:", pick["id"])
+    return True
+
+
 def show(pick, waiting):
     v = viewers_now()  # more viewers -> faster, so the line keeps moving
     base = auto["secs"] if v < 20 else 4 if v < 50 else 3 if v < 100 else 2
@@ -410,7 +437,12 @@ def show(pick, waiting):
     auto["card"] = dict(pick, waiting=waiting)
     log("kart:", pick["id"])
     if auto["phone"]:
-        open_profile(pick["id"])
+        if LITE:
+            if not tap_row(pick):  # TikTok Lite ignores profile links: tap the follower's row on the list instead
+                auto["current"] = ""
+                return
+        else:
+            open_profile(pick["id"])
         time.sleep(0.8)
         review(secs)
         for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
@@ -443,6 +475,12 @@ def auto_loop():
                     pick = rich[0]
                 elif pool and not auto.get("wheel_on"):
                     pick = pool[0]  # first come, first served
+                    if LITE:  # only list rows can be opened: newest follower first, others too far down get dropped
+                        fl = [p for p in pool if p["follow"] and p.get("followed")]
+                        pick = max(fl, key=lambda p: p["followed"]) if fl else None
+                        for p in pool:
+                            if p is not pick and (not p["follow"] or time.time() - p.get("followed", 0) > 120):
+                                p["seen"] = True
                 elif len(pool) == 1:
                     pick = pool[0]
                 elif pool:
