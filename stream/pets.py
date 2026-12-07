@@ -242,6 +242,8 @@ def handle(kind, p, kw):
         gain(pet, XP["like"] * max(1, int(kw.get("count", 1) or 1)))
     elif kind == "share":
         gain(pet, XP["share"])
+    elif kind == "bonus":  # from the bridge game: this viewer knocked the streamer off
+        gain(pet, int(kw.get("xp", 0)))
     elif kind == "follow":
         if pet["kind"] == "chicken":  # followed: the chicken becomes a dog
             pet["kind"] = "wolf"
