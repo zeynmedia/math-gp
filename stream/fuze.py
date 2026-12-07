@@ -244,7 +244,17 @@ def buffs(p):
     F(f"effect give {p} minecraft:jump_boost infinite 1 true")
 
 
+HIDE_KIT = (("minecraft:netherite_sword", 1), ("minecraft:golden_apple", 8), ("minecraft:ender_pearl", 8),
+            ("minecraft:cooked_beef", 32), ("minecraft:shield", 1))
+
+
 def kit(p):
+    if st.get("mode", "saklambac") == "saklambac":   # hide and seek: a sword to hunt with, pearls to flee
+        F(f"clear {p}")
+        for item, n in HIDE_KIT:
+            F(f"give {p} {item} {n}")
+        F(f"item replace entity {p} armor.chest with minecraft:netherite_chestplate")
+        return
     for item, n in (("ballistix:missiletier1", 8), ("ballistix:missiletier2", 4), ("ballistix:missiletier3", 2),
                     ("ballistix:condensive", 8), ("ballistix:thermobaric", 4), ("ballistix:nuclear", 1),
                     ("ballistix:radargun", 1), ("minecraft:cooked_beef", 16)):
