@@ -211,6 +211,51 @@ def adb(*args):
         subprocess.run([str(ADB), "shell", *args], capture_output=True, timeout=10)
 
 
+def focus():
+    """The activity in front, e.g. ...TikTokHostActivity (the follower list) or ...SplashActivity (feed/inbox)."""
+    if not ADB:
+        return ""
+    try:
+        out = subprocess.run([str(ADB), "shell", "dumpsys", "window"], capture_output=True, timeout=10,
+                             text=True, encoding="utf-8", errors="ignore").stdout
+        m = re.search(r"mCurrentFocus=Window\{\S+ \S+ (\S+)\}", out)
+        return m.group(1) if m else ""
+    except Exception:
+        return ""
+
+
+def tap_text(label):
+    """Tap the on-screen element whose text starts with label (via uiautomator). True if found."""
+    try:
+        subprocess.run([str(ADB), "shell", "uiautomator", "dump", "/sdcard/ui.xml"], capture_output=True, timeout=15)
+        xml = subprocess.run([str(ADB), "exec-out", "cat", "/sdcard/ui.xml"], capture_output=True, timeout=10).stdout.decode("utf-8", "ignore")
+        m = re.search(r'text="' + re.escape(label) + r'[^"]*"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        if not m:
+            return False
+        x1, y1, x2, y2 = map(int, m.groups())
+        adb("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+        time.sleep(1.5)
+        return True
+    except Exception:
+        return False
+
+
+def go_list():
+    """If TikTok fell back to the feed or inbox, walk back to Inbox > Activity > "Yeni takipçiler"."""
+    try:
+        if on_list(screen()):
+            return
+        if "SplashActivity" not in focus():
+            return
+        log("liste kayboldu, geri dönülüyor")
+        tap_text("Gelen kutusu")
+        tap_text("Aktivite ve yeni takipçiler")
+        tap_text("Yeni takipçiler")
+        log("liste geri geldi" if on_list(screen()) else "liste bulunamadı")
+    except Exception as e:
+        log("go_list hata:", e)
+
+
 def review(secs):
     """Look at the profile like a person: top for a moment, scroll down through the videos, back up."""
     W, H = wh()
@@ -272,6 +317,8 @@ def phone_loop():
     """The phone stays on "Yeni takipçiler" and refreshes it every few seconds, so viewers see the list update."""
     while True:
         time.sleep(10)
+        if auto["on"] and auto["phone"] and not auto.get("current"):
+            go_list()  # idle check: if TikTok wandered to the feed, bring the list back
         if auto["on"] and auto.get("refresh") and not auto.get("current"):  # idle: keep refreshing too
             refresh_list()
 
@@ -466,10 +513,13 @@ def show(pick, waiting):
         time.sleep(0.3)
         review(secs)
         for _ in range(4):  # back until the "Yeni takipçiler" list (a stray tap may have opened a video)
+            if "TikTokHostActivity" in focus() or "SplashActivity" in focus():
+                break  # never press back on the list itself: that drops to the For You feed
             adb("input", "keyevent", "4")
             time.sleep(0.9)
             if on_list(screen()):
                 break
+        go_list()
         auto["current"] = ""
         refresh_list()  # back on "Yeni takipçiler": pull it down so newcomers see their own name appear
         time.sleep(LIST_HOLD)  # the list is the main screen: it stays a few seconds between profiles
