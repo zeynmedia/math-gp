@@ -173,6 +173,30 @@ def open_profile(uid):
     return r.returncode == 0
 
 
+# which Android device: stream/device.txt (e.g. emulator-5554 for LDPlayer, or the phone's serial)
+_dev = HERE / "device.txt"
+if _dev.exists() and _dev.read_text(encoding="utf-8").strip():
+    os.environ["ANDROID_SERIAL"] = _dev.read_text(encoding="utf-8").strip()
+_size = {}
+
+
+def wh():
+    """Screen size of the device (cached a minute), so taps and crops work on any resolution."""
+    if time.time() - _size.get("at", 0) > 60:
+        try:
+            out = subprocess.run([str(ADB), "shell", "wm", "size"], capture_output=True, text=True, timeout=5).stdout
+            line = [l for l in out.splitlines() if "size" in l][-1]
+            _size.update(W=int(line.split()[-1].split("x")[0]), H=int(line.split()[-1].split("x")[1]), at=time.time())
+        except Exception:
+            _size.setdefault("W", 1080); _size.setdefault("H", 2316)
+    return _size["W"], _size["H"]
+
+
+def head_box(im):  # the "Yeni takipçiler" header area, as a share of the screen
+    w, h = im.size
+    return (int(w * 230 / 1080), int(h * 110 / 2316), int(w * 850 / 1080), int(h * 200 / 2316))
+
+
 def adb(*args):
     if ADB:
         subprocess.run([str(ADB), "shell", *args], capture_output=True, timeout=10)
@@ -180,12 +204,7 @@ def adb(*args):
 
 def review(secs):
     """Look at the profile like a person: top for a moment, scroll down through the videos, back up."""
-    W, H = 1080, 2316
-    try:
-        out = subprocess.run([str(ADB), "shell", "wm", "size"], capture_output=True, text=True, timeout=5).stdout
-        W, H = map(int, out.strip().split()[-1].split("x"))
-    except Exception:
-        pass
+    W, H = wh()
     x = W // 2
     steps = [(0.4 * secs, None), (0, (0.75, 0.35)), (0.6 * secs, None)]  # one scroll down to the videos
     for wait, swipe in steps:
@@ -224,7 +243,7 @@ ROW0, STEP, ROWS, ROW_X = 430, 220, 8, 330
 def on_list(im):
     from PIL import Image
     ref = Image.open(REF).convert("L")
-    return similar(ahash(im.crop((230, 110, 850, 200))), ahash(ref), 8)
+    return similar(ahash(im.crop(head_box(im))), ahash(ref), 8)
 
 
 def refresh_list():
@@ -234,7 +253,8 @@ def refresh_list():
             return False
     except Exception:
         return False
-    adb("input", "swipe", "540", "520", "540", "1500", "350")
+    W, H = wh()
+    adb("input", "swipe", str(W // 2), str(int(H * 0.225)), str(W // 2), str(int(H * 0.65)), "350")
     time.sleep(1.1)
     return True
 
@@ -490,6 +510,11 @@ class H(BaseHTTPRequestHandler):
             if secs.isdigit():
                 auto["secs"] = max(3, min(60, int(secs)))
             log("otomatik:", auto["on"], auto["secs"], "sn")
+            return self.send(200, "ok", "text/plain")
+        if u.path == "/ref":  # the device is on "Yeni takipçiler" now: remember its header as the list screen
+            im = screen()
+            im.crop(head_box(im)).save(REF)
+            log("liste ekranı kaydedildi", im.size)
             return self.send(200, "ok", "text/plain")
         if u.path == "/reset":  # empty the line: everyone so far counts as looked at
             with lock:
