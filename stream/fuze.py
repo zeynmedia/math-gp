@@ -452,9 +452,10 @@ def reveal(p, person, secs, glow=False):
     announce(f"KONUM: X {c[0]} Z {c[1]}  ({person['name']} açıkladı)", "gold")
 
 
-def seek_shot(p, person, x, z, missile="ballistix:missiletier1", warhead="ballistix:condensive", name="FÜZE"):
+def seek_shot(p, person, x, z, missile="ballistix:missiletier1", warhead="ballistix:obsidian", name="FÜZE"):
     y = fast_ground(x, z)
     F(f"particle minecraft:dust{{color:[1.0,0.1,0.1],scale:3}} {x} {y+1} {z} 0.3 12 0.3 0 300 force @a")
+    F(f"execute at {p} run playsound minecraft:event.raid.horn master {p} ~ ~ ~ 1 1")   # the streamer hears it coming
     silo_launch(missile, warhead, (x, y, z))
     act(f"{person['name']} → X {x} Z {z}: {name} GELİYOR!")
     shield = _hs["shield"] > time.time()
