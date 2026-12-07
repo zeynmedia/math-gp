@@ -131,9 +131,26 @@ def av_scale(pet):
     return round(0.12 * (0.7 + 0.3 * pet["size"]), 3)
 
 
+def name_scale(pet):
+    return round(7 * av_scale(pet), 3)
+
+
+def tf(scale, y):
+    return (f"{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,{y:.3f}f,0f],"
+            f"scale:[{scale}f,{scale}f,{scale}f]}}")
+
+
+def layout(pet):
+    """Name line just above the pet, the picture above the name; both grow with the pet."""
+    sn = name_scale(pet)
+    mc.cmd(f"data modify entity {sel(pet, True)} transformation set value {tf(av_scale(pet), 0.35 + 0.25 * sn + 0.05)}")
+    mc.cmd(f"data modify entity @e[tag=evn_{pet['n']},limit=1] transformation set value {tf(sn, 0.35)}")
+
+
 def draw(pet, url, follow):
     """(Re)draw the floating picture + name above the pet."""
     a = sel(pet, True)
+    mc.cmd(f"data modify entity @e[tag=evn_{pet['n']},limit=1] text set value {name_part(pet, follow)}")
     mc.cmd(f'data modify entity {a} text set value {{text:"",extra:[""]}}')
     if url:
         try:
@@ -144,7 +161,6 @@ def draw(pet, url, follow):
             pet["avatar_done"] = True
         except Exception as e:
             log("pet resmi alınamadı:", pet["name"], type(e).__name__)
-    mc.cmd(f"data modify entity {a} text.extra append value {name_part(pet, follow)}")
 
 
 def spawn(pet, url, follow):
@@ -155,17 +171,21 @@ def spawn(pet, url, follow):
     sc = av_scale(pet)
     mc.cmd(f"kill @e[tag=evp_{pet['n']}]")
     mc.cmd(f"kill @e[tag=eva_{pet['n']}]")
+    mc.cmd(f"kill @e[tag=evn_{pet['n']}]")
     r = mc.cmd(
         f'summon minecraft:{ent} {x} {y} {z} {{Tags:["evpet","evp_{pet["n"]}"],PersistenceRequired:1b,Invulnerable:1b,'
         f'CustomName:{s(pet["name"][:18])},CustomNameVisible:0b,'
         f'Passengers:[{{id:"minecraft:text_display",Tags:["evav","eva_{pet["n"]}"],billboard:"center",background:0,line_width:400,'
         f'transformation:{{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0.35f,0f],scale:[{sc}f,{sc}f,{sc}f]}},'
-        f'text:{{text:"",extra:[""]}}}}]}}')
+        f'text:{{text:"",extra:[""]}}}},'
+        f'{{id:"minecraft:text_display",Tags:["evav","evn_{pet["n"]}"],billboard:"center",background:1073741824,line_width:600,'
+        f'transformation:{tf(name_scale(pet), 0.35)},text:""}}]}}')
     if "Summoned" not in r:
         log("pet doğmadı:", pet["name"], r[:120])
         return False
     mc.cmd(f"attribute {sel(pet)} minecraft:scale base set {pet['size']:.2f}")
     pet["awake"] = True
+    layout(pet)
     draw(pet, url, follow)
     return True
 
@@ -258,9 +278,8 @@ def flush():
             continue
         pet["lv"], pet["size"] = lv, size_of(lv)
         mc.cmd(f"attribute {sel(pet)} minecraft:scale base set {pet['size']:.2f}")
-        sc = av_scale(pet)
-        mc.cmd(f"data modify entity {sel(pet, True)} transformation.scale set value [{sc}f,{sc}f,{sc}f]")
-        mc.cmd(f"data modify entity {sel(pet, True)} text.extra[-1] set value {name_part(pet)}")
+        layout(pet)
+        mc.cmd(f"data modify entity @e[tag=evn_{pet['n']},limit=1] text set value {name_part(pet)}")
         if lv > old:
             mc.cmd(f"execute at {sel(pet)} run particle minecraft:happy_villager ~ ~1 ~ 0.6 0.8 0.6 0 25 force @a")
             mc.cmd(f'title @a actionbar {{text:{s(pet["name"] + " Lv " + str(lv) + "!")},color:"yellow",bold:true}}')
@@ -286,6 +305,7 @@ def housekeeping():
     for pet in awake[:max(0, len(awake) - MAX_AWAKE)]:
         if now - pet["last"] > SLEEP_AFTER:
             mc.cmd(f"kill @e[tag=eva_{pet['n']}]")
+            mc.cmd(f"kill @e[tag=evn_{pet['n']}]")
             mc.cmd(f"kill @e[tag=evp_{pet['n']}]")
             pet["awake"] = False
     if now - _round["start"] >= ROUND_S:
