@@ -118,7 +118,7 @@ def tiktok():
                 p = touch(ev.user, comments=1, said=text[:60], said_at=time.time())
                 if p is not None:
                     with lock:
-                        p["said_times"] = (p.get("said_times", []) + [time.time()])[-10:]
+                        p["said_times"] = (p.get("said_times", []) + [time.time()])[-60:]
                         if ASK_RE.search(tr_low(text)) and not p.get("asked"):  # "ben / bana bak / takip ettim" -> in line
                             p["asked"] = time.time()
                 if p is not None:
@@ -387,6 +387,7 @@ def new_gifter():
 
 
 STARTED = time.time()
+SPAM_S = 120  # queue order: most comments in this many seconds first, then who came first
 LIST_HOLD = 3.0  # seconds on the refreshed "Yeni takipçiler" list after every profile
 POOL_S = 60  # a follower waits at most a minute for their turn, then drops out: the line never piles up
 
@@ -397,7 +398,12 @@ ASK_RE = re.compile(r"(^|[^a-z])(ben+|bana|bak|benim|banada|bende|takipettim|tkp
 def pool_now():  # followers and people who asked ("ben", "bana bak"), in the order they came; asks before start don't count
     def t(p):
         return min(x for x in (p.get("followed") if p["follow"] else None, p.get("asked")) if x)
-    return sorted([p for p in people.values() if not p["seen"] and (p["follow"] or p.get("asked", 0) >= STARTED)], key=t)
+    since = time.time() - SPAM_S
+
+    def recent(p):  # comments in the last 2 minutes: the most active one goes first
+        return sum(1 for x in p.get("said_times", []) if x >= since)
+    return sorted([p for p in people.values() if not p["seen"] and (p["follow"] or p.get("asked", 0) >= STARTED)],
+                  key=lambda p: (-recent(p), t(p)))
 
 
 def viewers_now():
