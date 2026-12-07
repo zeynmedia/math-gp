@@ -7,6 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pets  # viewer pets on the Minecraft farm (stream/pets.py)
+
 HERE = Path(__file__).parent
 PORT = 8770
 # scrcpy's own adb first: a different adb version restarts the adb server and drops the phone mirror
@@ -123,16 +126,19 @@ def tiktok():
                             p["asked"] = time.time()
                 if p is not None:
                     guess(p, text, ts)
+                    pets.event("comment", p, text=text)
 
             @c.on(LikeEvent)
             async def _l(ev):
-                touch(ev.user, liked_at=time.time())
+                lp = touch(ev.user, liked_at=time.time())
+                pets.event("like", lp, count=int(getattr(ev, "count", 1) or 1))
 
             @c.on(FollowEvent)
             async def _f(ev):
                 p = touch(ev.user, follow=True)
                 if p is not None and "followed" not in p:
                     p["followed"] = time.time()
+                pets.event("follow", p)
 
             @c.on(GiftEvent)
             async def _g(ev):
@@ -143,6 +149,7 @@ def tiktok():
                 if gp is not None:  # any gift: looked at right away (again, if already seen)
                     with lock:
                         gp["seen"] = False
+                    pets.event("gift", gp, coins=int(getattr(g, "diamond_count", 1) or 1) * int(getattr(ev, "repeat_count", 1) or 1))
 
             @c.on(RoomUserSeqEvent)
             async def _v(ev):
@@ -653,5 +660,13 @@ if __name__ == "__main__":
     threading.Thread(target=phone_loop, daemon=True).start()
     threading.Thread(target=saver, daemon=True).start()
     threading.Thread(target=game_loop, daemon=True).start()
+    if (HERE.parent / "minecraft" / "rcon.txt").exists():
+        def pet_winner(uid):  # the round's biggest pet: its owner's profile is looked at next
+            with lock:
+                if uid in people:
+                    people[uid]["winner_at"] = time.time()
+                    people[uid]["seen"] = False
+        pets.start(log, pet_winner)
+        log("pet çiftliği: açık (Minecraft sunucusu: MINECRAFT.bat)")
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
