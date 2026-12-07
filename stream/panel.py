@@ -662,6 +662,15 @@ class H(BaseHTTPRequestHandler):
                 if uid in people:
                     people[uid]["seen"] = False
             return self.send(200, "ok", "text/plain")
+        if u.path == "/oyun_test":  # fake viewer event for the Minecraft games only (no pets, no queue): ?kind=gift&name=Test&coins=5&text=füze
+            name = (q.get("name") or ["TEST"])[0]
+            kw = {k: (q.get(k) or [""])[0] for k in ("text", "coins", "count") if q.get(k)}
+            fake = {"id": "test_" + name, "name": name, "avatar": "", "follow": False}
+            kind = (q.get("kind") or ["comment"])[0]
+            kopru.event(kind, fake, **kw)
+            fuze.event(kind, fake, **kw)
+            log("oyun testi:", kind, name, kw)
+            return self.send(200, "ok", "text/plain")
         self.send(404, "", "text/plain")
 
 
@@ -681,7 +690,7 @@ if __name__ == "__main__":
                     people[uid]["seen"] = False
         pets.start(log, pet_winner)
         kopru.start(log)
-        fuze.start(log)
+        fuze.start(log, pet_winner)
         log("pet çiftliği: açık (Minecraft sunucusu: MINECRAFT.bat)")
     log(f"panel: http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
