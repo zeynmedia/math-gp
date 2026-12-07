@@ -168,7 +168,8 @@ def tiktok():
 def open_profile(uid):
     if not NAME_OK.match(uid) or not ADB:
         return False
-    r = subprocess.run([str(ADB), "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"https://www.tiktok.com/@{uid}"], capture_output=True, text=True, timeout=10)
+    pkg = ["-p", APP] if APP else []  # which TikTok opens it (TikTok Lite: com.zhiliaoapp.musically.go)
+    r = subprocess.run([str(ADB), "shell", "am", "start", "-a", "android.intent.action.VIEW", *pkg, "-d", f"https://www.tiktok.com/@{uid}"], capture_output=True, text=True, timeout=10)
     log("profil açıldı:", uid, (r.stderr or "").strip()[:80])
     return r.returncode == 0
 
@@ -178,6 +179,8 @@ _dev = HERE / "device.txt"
 if _dev.exists() and _dev.read_text(encoding="utf-8").strip():
     os.environ["ANDROID_SERIAL"] = _dev.read_text(encoding="utf-8").strip()
 _size = {}
+_app = HERE / "tiktok-app.txt"  # package of the TikTok app to open profiles in; empty = the system default
+APP = _app.read_text(encoding="utf-8").strip() if _app.exists() else ""
 
 
 def wh():
