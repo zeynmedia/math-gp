@@ -58,7 +58,7 @@ def s(x):
 
 
 def load():
-    global st
+    global st, PB, VB
     try:
         st = json.loads(STATE.read_text(encoding="utf-8"))
     except Exception:
@@ -66,6 +66,8 @@ def load():
     st.setdefault("built", False); st.setdefault("gy", {}); st.setdefault("next_silo", 0); st.setdefault("kills", {})
     st.setdefault("towers", {}); st.setdefault("helpers", {}); st.setdefault("kitted", {})
     st.pop("targets", None)
+    PB = tuple(st.get("pb", PB))   # a downloaded city map sets its own centre (see sky_base)
+    VB = tuple(st.get("vb", VB))
 
 
 def save():
@@ -94,7 +96,22 @@ def pad(cx, cz, r, block, y):
     F(f"fill {cx-r} {y-3} {cz-r} {cx+r} {y} {cz+r} {block}")
 
 
+def sky_base():
+    """On a city map: no pad on the ground (the buildings stay); the viewers' silos float high above the city."""
+    y = st["gy"]["v"]
+    F(f"forceload add {VB[0]-12} {VB[1]-12} {VB[0]+12} {VB[1]+12}")
+    time.sleep(5)
+    F(f"fill {VB[0]-10} {y} {VB[1]-10} {VB[0]+10} {y} {VB[1]+10} barrier")
+    F(f"fill {VB[0]-9} {y} {VB[1]-9} {VB[0]+9} {y} {VB[1]+9} black_concrete")
+    for dx, dz in V_SILOS:
+        F(f"setblock {VB[0]+dx} {y+1} {VB[1]+dz} ballistix:vls")
+    st["built"] = True
+    save()
+
+
 def build():
+    if st.get("sky"):
+        return sky_base()
     F(f"forceload add {PB[0]-RING-8} {PB[1]-RING-8} {PB[0]+RING+8} {PB[1]+RING+8}")
     F(f"forceload add {VB[0]-16} {VB[1]-16} {VB[0]+16} {VB[1]+16}")
     time.sleep(6)
